@@ -1,0 +1,11 @@
+{
+  // The build generates dist/data/ from the Unicode Character Database.
+  "build": {
+    "buildCommand": "npm run build",
+    "outputDirectory": "dist"
+  },
+  "meta": {
+    "title": "Encoding: Unicode and text encoding tools",
+    "description": "Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. Search Unicode by name, decode bytes and escapes, and compare strings."
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "encoding",
+  "private": true,
+  "type": "module",
+  "description": "Unicode and text encoding tools. Static site; the build generates the Unicode data files.",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@unicode/unicode-18.0.0": "2.1.0",
+    "character-entities": "2.0.2",
+    "character-entities-legacy": "3.0.0"
+  }
+}

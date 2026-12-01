@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encoding: Unicode and text encoding tools</title>
+<meta name="description" content="Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. Search Unicode 18.0 by name, decode bytes and escapes, and compare strings.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f4fd1'/%3E%3Ctext x='16' y='22' font-family='ui-monospace,monospace' font-size='15' font-weight='700' fill='white' text-anchor='middle'%3EU+%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/app.css">
+<link rel="preload" href="/data/names.txt" as="fetch" crossorigin>
+<link rel="preload" href="/data/ucd.json" as="fetch" crossorigin>
+<script type="module" src="/js/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap bar">
+    <h1 class="brand"><a href="#inspect">Encoding</a></h1>
+    <nav aria-label="Tools">
+      <ul>
+        <li><a href="#inspect" data-tab="inspect">Inspect</a></li>
+        <li><a href="#characters" data-tab="characters">Characters</a></li>
+        <li><a href="#html" data-tab="html">HTML refs</a></li>
+        <li><a href="#decode" data-tab="decode">Decode</a></li>
+        <li><a href="#compare" data-tab="compare">Compare</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap" tabindex="-1">
+  <p id="loading" class="status" role="status">Loading Unicode data…</p>
+
+  <!-- Inspect -->
+  <section data-panel="inspect" aria-labelledby="t-inspect">
+    <h2 id="t-inspect">Inspect a string</h2>
+    <label class="field-label" for="in-text">Text</label>
+    <textarea id="in-text" class="big" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+    <p id="in-stats" class="stats" aria-live="polite"></p>
+    <ul id="in-flags" class="flags"></ul>
+
+    <div class="section-head">
+      <h3>Representations</h3>
+      <label class="check"><input type="checkbox" id="in-ascii"> Escape printable ASCII too</label>
+    </div>
+    <dl id="in-reps" class="reps"></dl>
+
+    <h3>Characters</h3>
+    <p class="hint">Select a code point for its details. Shading groups each grapheme cluster.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Characters in the text">
+      <table id="in-table" class="chars">
+        <thead><tr><th scope="col"><span class="vh">Glyph</span></th><th scope="col">Code point</th><th scope="col">Name</th><th scope="col">Cat.</th><th scope="col">UTF-8</th><th scope="col">UTF-16</th><th scope="col">HTML</th></tr></thead>
+      </table>
+    </div>
+    <p id="in-more" class="hint" hidden></p>
+
+    <h3>Normalization</h3>
+    <div class="scroll" tabindex="0" role="region" aria-label="Normalization forms">
+      <table id="in-norm" class="norm">
+        <thead><tr><th scope="col">Form</th><th scope="col">Result</th><th scope="col">Code points</th><th scope="col"><span class="vh">Actions</span></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Characters -->
+  <section data-panel="characters" aria-labelledby="t-chars" hidden>
+    <h2 id="t-chars">Find a character</h2>
+    <form id="ch-form" role="search" class="search">
+      <label class="field-label" for="ch-q">Name, code point, character or HTML reference</label>
+      <input id="ch-q" type="search" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="search">
+    </form>
+    <p class="hint">Try <button type="button" class="linkish" data-q="right arrow">right arrow</button>, <button type="button" class="linkish" data-q="U+FEFF">U+FEFF</button>, <button type="button" class="linkish" data-q="&amp;nbsp;">&amp;nbsp;</button>, <button type="button" class="linkish" data-q="zero width">zero width</button> or <button type="button" class="linkish" data-q="ñ">ñ</button>. Press <kbd>/</kbd> to search from anywhere on this tab.</p>
+    <div id="ch-blockhits" class="blockhits"></div>
+    <p id="ch-count" class="stats" aria-live="polite"></p>
+    <ol id="ch-results" class="results"></ol>
+    <p id="ch-more-wrap" hidden><button type="button" id="ch-more" class="btn">Show more</button></p>
+
+    <h3 id="t-browse">Browse a block</h3>
+    <div class="row">
+      <label class="field-label" for="ch-block">Block</label>
+      <select id="ch-block"></select>
+    </div>
+    <div id="ch-blockinfo" class="hint"></div>
+    <div id="ch-grid" class="chart" role="grid" aria-labelledby="t-browse"></div>
+    <div id="ch-pager" class="pager"></div>
+  </section>
+
+  <!-- HTML -->
+  <section data-panel="html" aria-labelledby="t-html" hidden>
+    <h2 id="t-html">HTML character references</h2>
+    <div class="cols">
+      <section aria-labelledby="t-hdec">
+        <h3 id="t-hdec">Decode</h3>
+        <p class="hint">Follows the HTML tokenizer: longest match, legacy references without a semicolon, the attribute-value rule, numeric fix-ups and parse errors.</p>
+        <label class="field-label" for="h-dec-in">HTML source</label>
+        <textarea id="h-dec-in" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        <fieldset class="inline">
+          <legend>Context</legend>
+          <label><input type="radio" name="h-ctx" value="text" checked> Text (data or RCDATA)</label>
+          <label><input type="radio" name="h-ctx" value="attr"> Attribute value</label>
+        </fieldset>
+        <div class="out-head"><h4>Result</h4><button type="button" class="btn small" data-copy="#h-dec-out">Copy</button></div>
+        <pre id="h-dec-out" class="out"></pre>
+        <h4>Source, marked</h4>
+        <pre id="h-dec-marked" class="out marked"></pre>
+        <p class="legend"><mark class="ok">decoded</mark> <mark class="warn">decoded with a parse error</mark> <mark class="no">left as text</mark></p>
+        <div class="scroll" tabindex="0" role="region" aria-label="References found">
+          <table id="h-dec-table" class="refs">
+            <thead><tr><th scope="col">Source</th><th scope="col">Result</th><th scope="col">Code points</th><th scope="col">Notes</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="t-henc">
+        <h3 id="t-henc">Encode</h3>
+        <label class="field-label" for="h-enc-in">Text</label>
+        <textarea id="h-enc-in" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        <fieldset>
+          <legend>Characters to encode</legend>
+          <label><input type="radio" name="h-which" value="syntax"> Only <code>&amp; &lt; &gt; " '</code></label>
+          <label><input type="radio" name="h-which" value="nonascii" checked> Those, plus non-ASCII</label>
+          <label><input type="radio" name="h-which" value="nonalnum"> All but ASCII letters and digits</label>
+          <label><input type="radio" name="h-which" value="all"> Everything</label>
+        </fieldset>
+        <fieldset>
+          <legend>Form</legend>
+          <label><input type="radio" name="h-form" value="named-hex" checked> Named, else hex</label>
+          <label><input type="radio" name="h-form" value="named-dec"> Named, else decimal</label>
+          <label><input type="radio" name="h-form" value="dec"> Decimal</label>
+          <label><input type="radio" name="h-form" value="hex"> Hex</label>
+        </fieldset>
+        <div class="out-head"><h4>Result</h4><button type="button" class="btn small" data-copy="#h-enc-out">Copy</button></div>
+        <pre id="h-enc-out" class="out"></pre>
+        <p class="hint">Where a character has several names, the shortest common one is used. A character's detail view lists every name.</p>
+      </section>
+    </div>
+  </section>
+
+  <!-- Decode -->
+  <section data-panel="decode" aria-labelledby="t-decode" hidden>
+    <h2 id="t-decode">Decode bytes and escapes</h2>
+    <label class="field-label" for="d-in">Encoded input</label>
+    <textarea id="d-in" class="big" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="F0 9F 98 80   or   caf\xC3\xA9   or   cafÃ©"></textarea>
+    <div class="row wrap-row">
+      <div>
+        <label class="field-label" for="d-format">Format</label>
+        <select id="d-format">
+          <option value="auto">Detect</option>
+          <option value="hex">Hex bytes</option>
+          <option value="decimal">Decimal bytes</option>
+          <option value="base64">Base64</option>
+          <option value="percent">Percent-encoding</option>
+          <option value="bytes-escapes">PHP / C escapes (\x bytes)</option>
+          <option value="js">JavaScript / JSON escapes</option>
+          <option value="css">CSS escapes</option>
+          <option value="html">HTML character references</option>
+          <option value="codepoints">Code points (U+…)</option>
+          <option value="mojibake">Mojibake: UTF-8 read as windows-1252</option>
+        </select>
+      </div>
+      <div id="d-enc-wrap">
+        <label class="field-label" for="d-enc">Bytes are</label>
+        <select id="d-enc">
+          <option value="utf-8">UTF-8</option>
+          <option value="utf-16le">UTF-16LE</option>
+          <option value="utf-16be">UTF-16BE</option>
+          <option value="windows-1252">windows-1252 (also “ISO-8859-1”)</option>
+          <option value="iso-8859-2">ISO-8859-2</option>
+          <option value="iso-8859-15">ISO-8859-15</option>
+          <option value="windows-1251">windows-1251</option>
+          <option value="koi8-r">KOI8-R</option>
+          <option value="macintosh">macintosh</option>
+          <option value="shift_jis">Shift_JIS</option>
+          <option value="euc-jp">EUC-JP</option>
+          <option value="euc-kr">EUC-KR</option>
+          <option value="gb18030">gb18030</option>
+          <option value="big5">Big5</option>
+        </select>
+      </div>
+    </div>
+    <p id="d-note" class="hint" aria-live="polite"></p>
+    <div class="out-head">
+      <h3>Text</h3>
+      <div class="actions">
+        <button type="button" class="btn small" data-copy="#d-out">Copy</button>
+        <button type="button" class="btn small" id="d-inspect">Inspect</button>
+        <button type="button" class="btn small" id="d-again">Decode result again</button>
+      </div>
+    </div>
+    <pre id="d-out" class="out"></pre>
+    <div id="d-bytes-wrap" hidden>
+      <h3>UTF-8, byte by byte</h3>
+      <p class="hint">Errors follow the Encoding Standard: each maximal ill-formed subsequence becomes one U+FFFD.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="UTF-8 decoding steps">
+        <table id="d-bytes" class="bytes">
+          <thead><tr><th scope="col">Offset</th><th scope="col">Bytes</th><th scope="col">Result</th><th scope="col">Note</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Compare -->
+  <section data-panel="compare" aria-labelledby="t-compare" hidden>
+    <h2 id="t-compare">Compare two strings</h2>
+    <div class="cols">
+      <div><label class="field-label" for="c-a">A</label><textarea id="c-a" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></div>
+      <div><label class="field-label" for="c-b">B</label><textarea id="c-b" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></div>
+    </div>
+    <ul id="c-summary" class="verdicts"></ul>
+    <h3>Code point diff</h3>
+    <div class="scroll" tabindex="0" role="region" aria-label="Code point differences">
+      <table id="c-diff" class="diff">
+        <thead><tr><th scope="col"><span class="vh">Change</span></th><th scope="col"><span class="vh">Glyph</span></th><th scope="col">Code point</th><th scope="col">Name</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap site-foot">
+  <p>Character data: Unicode <span class="ucd-version">18.0.0</span>, from the Unicode Character Database. Named references: the WHATWG HTML list of 2,125 names. Normalization, case mapping and grapheme clusters come from your browser, which may implement an older Unicode version.</p>
+</footer>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <div class="dlg-top">
+    <div class="dlg-nav">
+      <button type="button" class="btn small" id="dlg-prev" aria-label="Previous code point">‹ Prev</button>
+      <button type="button" class="btn small" id="dlg-next" aria-label="Next code point">Next ›</button>
+    </div>
+    <form method="dialog"><button class="btn small" aria-label="Close">Close</button></form>
+  </div>
+  <div id="dlg-body"></div>
+</dialog>
+</body>
+</html>

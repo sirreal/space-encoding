@@ -1,0 +1,634 @@
+import * as E from './encode.js';
+import { UCD, GC, displayGlyph } from './ucd.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid);
+  return el;
+};
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+const SPEC = 'https://html.spec.whatwg.org/multipage/parsing.html#parse-error-';
+
+let ucd = null;
+let ent = null;
+
+// ---- Routing ----------------------------------------------------------------
+
+const TABS = ['inspect', 'characters', 'html', 'decode', 'compare'];
+function readHash() {
+  const raw = location.hash.slice(1);
+  const [tab, query = ''] = raw.split('?');
+  return { tab: TABS.includes(tab) ? tab : 'inspect', params: new URLSearchParams(query) };
+}
+function writeHash(tab, params = {}) {
+  if (tab !== current) return;
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
+  const q = p.toString();
+  history.replaceState(null, '', '#' + tab + (q ? '?' + q : ''));
+}
+let current = null;
+function showTab(tab, focus = false) {
+  current = tab;
+  for (const sec of $$('[data-panel]')) sec.hidden = sec.dataset.panel !== tab;
+  for (const a of $$('[data-tab]')) {
+    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  if (focus) $(`[data-panel="${tab}"] h2`).focus?.();
+}
+
+// ---- Shared bits --------------------------------------------------------------
+
+function glyph(cp, cls = 'glyph') {
+  const g = displayGlyph(ucd, cp);
+  return h('span', { class: cls + (g.box ? ' box' : '') + (g.mark ? ' mark' : ''), 'aria-hidden': 'true', dir: 'ltr' }, g.text);
+}
+
+async function copy(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (btn) { const t = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = t), 1200); }
+  } catch {
+    if (btn) { btn.textContent = 'Copy failed'; }
+  }
+}
+function copyBtn(getText, label) {
+  return h('button', { type: 'button', class: 'btn small', 'aria-label': label ? `Copy ${label}` : null,
+    onclick: (e) => copy(typeof getText === 'function' ? getText() : getText, e.currentTarget) }, 'Copy');
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-copy]');
+  if (b) copy($(b.dataset.copy).textContent, b);
+});
+
+const cpList = (cps, max = 64) =>
+  cps.slice(0, max).map(E.uplus).join(' ') + (cps.length > max ? ` … (${cps.length})` : '');
+
+// ---- Character detail dialog --------------------------------------------------
+
+const dlg = $('#dlg');
+let dlgCp = 0;
+function openChar(cp) {
+  dlgCp = cp;
+  const body = $('#dlg-body');
+  body.replaceChildren(renderDetail(cp));
+  if (!dlg.open) dlg.showModal();
+  if (current === 'characters') writeHash('characters', { q: $('#ch-q').value, c: E.hex(cp) });
+}
+$('#dlg-prev').addEventListener('click', () => openChar(Math.max(0, dlgCp - 1)));
+$('#dlg-next').addEventListener('click', () => openChar(Math.min(0x10FFFF, dlgCp + 1)));
+dlg.addEventListener('close', () => { if (current === 'characters') writeHash('characters', { q: $('#ch-q').value, b: blockParam }); });
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+
+function renderDetail(cp) {
+  const s = E.fromCodePoints([cp]);
+  const gc = ucd.gc(cp);
+  const block = ucd.block(cp);
+  const assigned = gc !== 'Unassigned' || ucd.flags(cp).includes('Noncharacter_Code_Point');
+  const refs = E.htmlRefsFor(cp, ent);
+  const rows = [];
+  const row = (k, v, copyable) => rows.push(h('tr', {}, h('th', { scope: 'row' }, k),
+    h('td', {}, typeof v === 'string' ? h('code', {}, v) : v), h('td', { class: 'c' }, copyable ? copyBtn(copyable === true ? v : copyable, k) : '')));
+  const frag = document.createDocumentFragment();
+  frag.append(
+    h('div', { class: 'detail-head' },
+      glyph(cp, 'bigglyph'),
+      h('div', {},
+        h('p', { class: 'cp' }, E.uplus(cp)),
+        h('h2', { id: 'dlg-title' }, ucd.label(cp)),
+        ucd.rawName(cp) ? null : h('p', { class: 'hint' }, 'No character name. Label: ', h('code', {}, ucd.name(cp))))),
+  );
+  const aliases = ucd.aliases(cp);
+  if (aliases.length) {
+    const types = { c: 'control', a: 'abbreviation', l: 'alternate', r: 'correction', f: 'figment' };
+    frag.append(h('p', { class: 'aliases' }, 'Aliases: ', aliases.map(([t, a], i) => [i ? ', ' : '', h('span', {}, a), h('span', { class: 'muted' }, ` (${types[t]})`)])));
+  }
+  const props = h('table', { class: 'kv' }, h('tbody', {},
+    h('tr', {}, h('th', { scope: 'row' }, 'Category'), h('td', {}, `${GC[gc]} · ${gc.replace(/_/g, ' ')}`)),
+    h('tr', {}, h('th', { scope: 'row' }, 'Block'), h('td', {}, block
+      ? h('button', { type: 'button', class: 'linkish', onclick: () => { dlg.close(); location.hash = 'characters?b=' + E.hex(block.start); } }, `${block.name} (${E.uplus(block.start)}–${E.uplus(block.end)})`)
+      : 'No block')),
+    assigned ? h('tr', {}, h('th', { scope: 'row' }, 'Script'), h('td', {}, ucd.script(cp))) : null,
+    assigned ? h('tr', {}, h('th', { scope: 'row' }, 'Bidi class'), h('td', {}, (ucd.bidi(cp) || '').replace(/_/g, ' '))) : null,
+    ucd.flags(cp).length ? h('tr', {}, h('th', { scope: 'row' }, 'Properties'), h('td', {}, ucd.flags(cp).map((f) => f.replace(/_/g, ' ')).join(', '))) : null,
+  ));
+  frag.append(props);
+
+  row('Character', E.isSurrogate(cp) ? 'Lone surrogate: not encodable' : s, !E.isSurrogate(cp) && s);
+  row('UTF-8', E.bytesToHex(E.utf8(cp)), true);
+  row('UTF-16', E.utf16(cp).map((u) => E.hex(u)).join(' '), true);
+  row('Decimal', String(cp), true);
+  if (refs.named.length) row('HTML named', h('span', {}, refs.named.map((n, i) => [i ? ' ' : '', h('code', {}, n)])), refs.named[0]);
+  row('HTML decimal', refs.dec, true);
+  row('HTML hex', refs.hex, true);
+  row('URL', E.percentEncode(s), true);
+  row('JavaScript', E.jsEscape(s, { ascii: true }), true);
+  row('JavaScript (ES6)', E.jsEscape(s, { ascii: true, braces: true }), true);
+  row('PHP', E.phpUnicode(s, { ascii: true }), true);
+  row('CSS', E.cssEscape(s, { ascii: true }), true);
+  for (const form of ['NFD', 'NFKD']) {
+    const n = s.normalize(form);
+    if (n !== s) row(form, cpList(E.codePoints(n)), cpList(E.codePoints(n)));
+  }
+  const up = s.toUpperCase(), lo = s.toLowerCase();
+  if (up !== s) row('Uppercase', h('span', {}, h('span', { class: 'glyph' }, up), ' ', h('code', {}, cpList(E.codePoints(up)))), up);
+  if (lo !== s) row('Lowercase', h('span', {}, h('span', { class: 'glyph' }, lo), ' ', h('code', {}, cpList(E.codePoints(lo)))), lo);
+  frag.append(h('table', { class: 'kv enc' }, h('tbody', {}, rows)));
+
+  frag.append(h('p', { class: 'actions' },
+    h('button', { type: 'button', class: 'btn', onclick: () => {
+      const ta = $('#in-text');
+      ta.value += s;
+      dlg.close();
+      location.hash = 'inspect';
+      renderInspect();
+    } }, 'Append to Inspect')));
+  return frag;
+}
+
+// ---- Inspect ------------------------------------------------------------------
+
+const REPS = [
+  ['UTF-8 (hex)', (s) => E.bytesToHex(E.utf8Bytes(s))],
+  ['UTF-8 (bits)', (s) => E.utf8Bytes(s).map((b) => b.toString(2).padStart(8, '0')).join(' ')],
+  ['UTF-16 code units', (s) => E.codePoints(s).flatMap(E.utf16).map((u) => E.hex(u)).join(' ')],
+  ['UTF-16LE bytes', (s) => E.codePoints(s).flatMap(E.utf16).flatMap((u) => [u & 255, u >> 8]).map((b) => E.hex(b, 2)).join(' ')],
+  ['Code points', (s) => E.codePoints(s).map(E.uplus).join(' ')],
+  ['Code points (decimal)', (s) => E.codePoints(s).join(' ')],
+  ['HTML, named', (s, a) => E.encodeHtml(s, ent, { which: a ? 'all' : 'nonascii', form: 'named-hex' })],
+  ['HTML, decimal', (s, a) => E.encodeHtml(s, ent, { which: a ? 'all' : 'nonascii', form: 'dec' })],
+  ['HTML, hex', (s, a) => E.encodeHtml(s, ent, { which: a ? 'all' : 'nonascii', form: 'hex' })],
+  ['URL percent-encoding', (s) => E.percentEncode(s)],
+  ['Base64 of UTF-8', (s) => E.base64FromBytes(E.utf8Bytes(s))],
+  ['JavaScript / JSON', (s, a) => E.jsEscape(s, { ascii: a })],
+  ['JavaScript, \\u{…}', (s, a) => E.jsEscape(s, { ascii: a, braces: true })],
+  ['PHP, \\x bytes', (s, a) => E.phpBytes(s, { ascii: a })],
+  ['PHP, \\u{…}', (s, a) => E.phpUnicode(s, { ascii: a })],
+  ['Python', (s, a) => E.pythonEscape(s, { ascii: a })],
+  ['CSS', (s, a) => E.cssEscape(s, { ascii: a })],
+  ['UTF-8 read as windows-1252', (s) => E.asWindows1252(E.utf8Bytes(s))],
+  ['IDNA hostname', (s) => {
+    if (!s || /[\s/?#@:%\\]/.test(s)) return null;
+    try { const host = new URL('http://' + s).hostname; return host !== s ? host : null; } catch { return null; }
+  }],
+];
+
+const SAFE_CONTROLS = new Set([9, 10, 13]);
+function stringFlags(s, cps) {
+  const out = [];
+  const seen = (pred) => cps.filter(pred);
+  const listOf = (arr) => [...new Set(arr)].slice(0, 6).map((cp) => `${E.uplus(cp)} ${ucd.label(cp)}`).join(', ') + (new Set(arr).size > 6 ? ', …' : '');
+  const add = (arr, text, level = 'warn') => { if (arr.length) out.push({ level, text: `${text}: ${listOf(arr)}`, cps: [...new Set(arr)] }); };
+  add(seen((cp) => E.isSurrogate(cp)), 'Lone surrogate (invalid in UTF-8)', 'err');
+  add(seen((cp) => ucd.gc(cp) === 'Control' && !SAFE_CONTROLS.has(cp)), 'Control character');
+  add(seen((cp) => ucd.flags(cp).includes('Bidi_Control')), 'Bidi control');
+  add(seen((cp) => ucd.gc(cp) === 'Format' && !ucd.flags(cp).includes('Bidi_Control')), 'Invisible format character');
+  add(seen((cp) => ucd.gc(cp) === 'Space_Separator' && cp !== 0x20), 'Space other than U+0020');
+  add(seen((cp) => ucd.flags(cp).includes('Variation_Selector')), 'Variation selector', 'info');
+  add(seen((cp) => ucd.flags(cp).includes('Noncharacter_Code_Point')), 'Noncharacter');
+  add(seen((cp) => ucd.gc(cp) === 'Private_Use'), 'Private use');
+  add(seen((cp) => ucd.gc(cp) === 'Unassigned' && !E.isNoncharacter(cp)), `Unassigned in Unicode ${ucd.version}`, 'err');
+  add(seen((cp) => ucd.flags(cp).includes('Deprecated')), 'Deprecated');
+  const scripts = [...new Set(cps.map((cp) => ucd.script(cp)).filter((x) => x !== 'Common' && x !== 'Inherited' && x !== 'Unknown'))];
+  if (scripts.length > 1) out.push({ level: 'info', text: `Mixes scripts: ${scripts.join(', ')}` });
+  if (!E.codePoints(s).some(E.isSurrogate)) {
+    if (s.normalize('NFC') !== s) out.push({ level: 'info', text: 'Not in NFC' });
+    else if (s.normalize('NFKC') !== s) out.push({ level: 'info', text: 'NFC, but not NFKC' });
+  }
+  return out;
+}
+
+function graphemes(s) {
+  if (!('Segmenter' in Intl)) return null;
+  return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].map((x) => x.segment);
+}
+
+const MAX_ROWS = 1500;
+function renderInspect() {
+  const s = $('#in-text').value;
+  const ascii = $('#in-ascii').checked;
+  writeHash('inspect', { s });
+  const cps = E.codePoints(s);
+  const g = graphemes(s);
+  const bytes = E.utf8Bytes(s);
+  const n = (k, one, many) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+  $('#in-stats').textContent = s ? [
+    n(cps.length, 'code point', 'code points'),
+    n(s.length, 'UTF-16 code unit', 'UTF-16 code units'),
+    n(bytes.length, 'UTF-8 byte', 'UTF-8 bytes'),
+    g ? n(g.length, 'grapheme cluster', 'grapheme clusters') : null,
+  ].filter(Boolean).join(' · ') : 'Type or paste text. Everything below updates as you go.';
+
+  const flags = ucd ? stringFlags(s, cps) : [];
+  $('#in-flags').replaceChildren(...flags.map((f) => h('li', { class: f.level }, f.text)));
+
+  $('#in-reps').replaceChildren(...REPS.map(([label, fn]) => {
+    const v = s ? fn(s, ascii) : '';
+    if (v == null) return null;
+    return h('div', { class: 'rep' }, h('dt', {}, label), h('dd', {}, h('code', {}, v), copyBtn(v, label)));
+  }).filter(Boolean));
+
+  // Characters table, one tbody per grapheme cluster.
+  const table = $('#in-table');
+  $$('tbody', table).forEach((t) => t.remove());
+  if (ucd) {
+    const clusters = g || [...s];
+    let count = 0, alt = false;
+    const bodies = [];
+    for (const cl of clusters) {
+      if (count >= MAX_ROWS) break;
+      const tb = h('tbody', { class: alt ? 'alt' : null });
+      alt = !alt;
+      for (const cp of E.codePoints(cl)) {
+        if (count++ >= MAX_ROWS) break;
+        tb.append(h('tr', {},
+          h('td', { class: 'g' }, glyph(cp)),
+          h('td', {}, h('button', { type: 'button', class: 'cpbtn', onclick: () => openChar(cp) }, E.uplus(cp))),
+          h('td', { class: 'name' }, ucd.label(cp)),
+          h('td', { title: ucd.gc(cp).replace(/_/g, ' ') }, GC[ucd.gc(cp)]),
+          h('td', { class: 'mono' }, E.bytesToHex(E.utf8(cp))),
+          h('td', { class: 'mono' }, E.utf16(cp).map((u) => E.hex(u)).join(' ')),
+          h('td', { class: 'mono' }, E.htmlRefsFor(cp, ent).named[0] || E.htmlRefsFor(cp, ent).hex),
+        ));
+      }
+      bodies.push(tb);
+    }
+    table.append(...bodies);
+    const more = $('#in-more');
+    more.hidden = cps.length <= MAX_ROWS;
+    more.textContent = `Showing the first ${MAX_ROWS.toLocaleString()} of ${cps.length.toLocaleString()} code points.`;
+  }
+
+  // Normalization
+  const hasLone = cps.some(E.isSurrogate);
+  $('#in-norm tbody').replaceChildren(...['NFC', 'NFD', 'NFKC', 'NFKD'].map((form) => {
+    if (!s) return h('tr', {}, h('th', { scope: 'row' }, form), h('td', { colspan: 3 }, ''));
+    const v = s.normalize(form);
+    const vc = E.codePoints(v);
+    return h('tr', {},
+      h('th', { scope: 'row' }, form),
+      h('td', { class: v === s ? 'same' : 'diff' }, v === s ? 'Same as input' : `Differs (${vc.length.toLocaleString()} code points)`),
+      h('td', { class: 'mono' }, v === s ? '' : cpList(vc, 24)),
+      h('td', {}, v === s ? '' : h('span', { class: 'actions' }, copyBtn(v, form),
+        h('button', { type: 'button', class: 'btn small', onclick: () => { $('#in-text').value = v; renderInspect(); } }, 'Use'))));
+  }));
+  if (hasLone) $('#in-norm tbody').append(h('tr', {}, h('td', { colspan: 4, class: 'hint' }, 'Lone surrogates pass through normalize() unchanged.')));
+}
+
+// ---- Characters ---------------------------------------------------------------
+
+let resultLimit = 200;
+let blockParam = '';
+
+function queryHits(q) {
+  // Exact hits that come before name matches.
+  const hits = [];
+  const t = q.trim();
+  if (!t) return hits;
+  const add = (cp, via) => { if (cp >= 0 && cp <= 0x10FFFF && !hits.some((x) => x.cp === cp)) hits.push({ cp, via }); };
+  let m;
+  if ((m = /^(?:U\+|u\+|0x|\\u\{?|\\x|&#x)([0-9A-Fa-f]{1,6})[};]?$/.exec(t))) add(parseInt(m[1], 16), null);
+  else if (/^[0-9A-Fa-f]{4,6}$/.test(t)) add(parseInt(t, 16), null);
+  if ((m = /^&#(\d{1,7});?$/.exec(t))) add(+m[1], null);
+  let entity = false;
+  if ((m = /^&?([A-Za-z][A-Za-z0-9]*);?$/.exec(t)) && ent.table.has(m[1] + ';')) {
+    entity = true;
+    for (const cp of E.codePoints(ent.table.get(m[1] + ';'))) add(cp, `&${m[1]};`);
+  }
+  if (!entity && (/[^\x00-\x7F]/.test(t) || [...t].length === 1 || ([...t].length === 2 && !/^[A-Za-z0-9]+$/.test(t)))) {
+    for (const cp of E.codePoints(t)) add(cp, null);
+  }
+  return hits;
+}
+
+function resultItem(cp, via) {
+  const b = ucd.block(cp);
+  return h('li', {}, h('button', { type: 'button', class: 'result', onclick: () => openChar(cp) },
+    glyph(cp),
+    h('span', { class: 'cp' }, E.uplus(cp)),
+    h('span', { class: 'name' }, ucd.label(cp), via ? h('span', { class: 'muted' }, ` · ${via}`) : null),
+    h('span', { class: 'blk' }, b ? b.name : '')));
+}
+
+function renderSearch() {
+  const q = $('#ch-q').value;
+  writeHash('characters', { q, b: blockParam });
+  const list = $('#ch-results');
+  const exact = queryHits(q);
+  const words = q.trim();
+  const nameable = /^[\x20-\x7E]+$/.test(words) && !/^&/.test(words);
+  const r = nameable && words.length >= 2 ? ucd.search(words, resultLimit) : { results: [], total: 0, ranges: [] };
+  const items = [];
+  const seen = new Set();
+  for (const x of exact) { seen.add(x.cp); items.push(resultItem(x.cp, x.via)); }
+  for (const x of r.results) { if (seen.has(x.cp)) continue; seen.add(x.cp); items.push(resultItem(x.cp, x.via ? `alias ${x.via}` : null)); }
+  list.replaceChildren(...items);
+  for (const rg of r.ranges || []) {
+    list.append(h('li', { class: 'range' }, `${rg.prefix}${E.hex(rg.start)} to ${rg.prefix}${E.hex(rg.end)}: ${(rg.end - rg.start + 1).toLocaleString()} characters named by code point. `,
+      h('button', { type: 'button', class: 'linkish', onclick: () => selectBlock(ucd.block(rg.start).start, true) }, 'Browse')));
+  }
+  const total = r.total + exact.filter((x) => !r.results.some((y) => y.cp === x.cp)).length;
+  $('#ch-count').textContent = !words ? '' : total ? `${total.toLocaleString()} match${total === 1 ? '' : 'es'}` : 'No characters match.';
+  $('#ch-more-wrap').hidden = r.total <= resultLimit;
+  const blocks = nameable ? ucd.blocksMatching(words) : [];
+  $('#ch-blockhits').replaceChildren(...(blocks.length ? [h('span', { class: 'muted' }, 'Blocks: '),
+    ...blocks.slice(0, 12).map((b) => h('button', { type: 'button', class: 'chip', onclick: () => selectBlock(b.start, true) }, b.name))] : []));
+}
+
+let blockPage = 0;
+const narrow = matchMedia('(max-width: 40rem)');
+narrow.addEventListener('change', () => { if (ucd) renderBlock(); });
+const PAGE = 512;
+function selectBlock(start, scroll = false) {
+  const sel = $('#ch-block');
+  sel.value = String(start);
+  blockPage = 0;
+  renderBlock();
+  if (scroll) $('#t-browse').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function renderBlock() {
+  const start = +$('#ch-block').value;
+  const b = ucd.blocks.find((x) => x.start === start) || ucd.blocks[0];
+  blockParam = E.hex(b.start);
+  writeHash('characters', { q: $('#ch-q').value, b: blockParam });
+  const size = b.end - b.start + 1;
+  const pages = Math.ceil(size / PAGE);
+  blockPage = Math.min(blockPage, pages - 1);
+  const from = b.start + blockPage * PAGE, to = Math.min(b.end, from + PAGE - 1);
+  let assigned = 0;
+  for (let cp = b.start; cp <= b.end; cp++) if (ucd.gc(cp) !== 'Unassigned') assigned++;
+  $('#ch-blockinfo').textContent = `${E.uplus(b.start)}–${E.uplus(b.end)} · ${assigned.toLocaleString()} of ${size.toLocaleString()} code points assigned`;
+  const grid = $('#ch-grid');
+  const cols = narrow.matches ? 8 : 16;
+  const rows = [h('div', { role: 'row', class: 'chart-row head' }, h('span', { role: 'columnheader', class: 'rowhead' }, ''),
+    ...Array.from({ length: cols }, (_, i) => h('span', { role: 'columnheader' }, (cols === 8 ? '+' : '') + i.toString(16).toUpperCase())))];
+  for (let base = from - (from % cols); base <= to; base += cols) {
+    const cells = [h('span', { role: 'rowheader', class: 'rowhead' }, cols === 8 ? E.hex(base) : E.hex(base >> 4, 3) + 'x')];
+    for (let i = 0; i < cols; i++) {
+      const cp = base + i;
+      if (cp < from || cp > to) { cells.push(h('span', { role: 'gridcell', class: 'cell out' })); continue; }
+      const un = ucd.gc(cp) === 'Unassigned' && !E.isNoncharacter(cp);
+      cells.push(h('span', { role: 'gridcell' }, h('button', { type: 'button', class: 'cell' + (un ? ' unassigned' : ''),
+        'aria-label': `${E.uplus(cp)} ${ucd.label(cp)}`, onclick: () => openChar(cp) },
+        un ? h('span', { class: 'glyph', 'aria-hidden': 'true' }, '') : glyph(cp), h('span', { class: 'cellcp', 'aria-hidden': 'true' }, E.hex(cp)))));
+    }
+    rows.push(h('div', { role: 'row', class: 'chart-row' }, cells));
+  }
+  grid.replaceChildren(...rows);
+  const pager = $('#ch-pager');
+  pager.replaceChildren();
+  if (pages > 1) {
+    pager.append(
+      h('button', { type: 'button', class: 'btn small', disabled: blockPage === 0, onclick: () => { blockPage--; renderBlock(); } }, '‹ Previous'),
+      h('span', {}, `${E.uplus(from)}–${E.uplus(to)} · page ${blockPage + 1} of ${pages}`),
+      h('button', { type: 'button', class: 'btn small', disabled: blockPage === pages - 1, onclick: () => { blockPage++; renderBlock(); } }, 'Next ›'));
+  }
+}
+
+// ---- HTML ---------------------------------------------------------------------
+
+function renderHtmlDecode() {
+  const s = $('#h-dec-in').value;
+  const inAttribute = $('input[name="h-ctx"]:checked').value === 'attr';
+  const { text, segments } = E.decodeHtml(s, ent, { inAttribute });
+  $('#h-dec-out').textContent = text;
+  const marked = $('#h-dec-marked');
+  marked.replaceChildren(...segments.map((seg) => seg.type === 'text' ? seg.src
+    : h('mark', { class: !seg.decoded ? 'no' : seg.errors.length ? 'warn' : 'ok' }, seg.src)));
+  const refs = segments.filter((x) => x.type === 'ref');
+  $('#h-dec-table tbody').replaceChildren(...refs.map((seg) => {
+    const notes = [
+      ...seg.errors.map((e) => h('a', { href: SPEC + e, class: 'err', target: '_blank', rel: 'noopener' }, e)),
+      seg.note ? h('span', {}, seg.note) : null,
+      !seg.decoded && !seg.note && !seg.errors.length ? h('span', {}, 'left as text') : null,
+    ].filter(Boolean);
+    return h('tr', {},
+      h('td', { class: 'mono' }, seg.src),
+      h('td', {}, seg.decoded ? E.codePoints(seg.out).map((cp) => glyph(cp)) : h('span', { class: 'muted' }, 'not decoded')),
+      h('td', { class: 'mono' }, seg.decoded ? E.codePoints(seg.out).map(E.uplus).join(' ') : ''),
+      h('td', { class: 'notes' }, notes.map((n, i) => [i ? h('br') : null, n])));
+  }));
+  if (!refs.length) $('#h-dec-table tbody').append(h('tr', {}, h('td', { colspan: 4, class: 'hint' }, s ? 'No character references found.' : 'Paste HTML to see each reference.')));
+}
+
+function renderHtmlEncode() {
+  const which = $('input[name="h-which"]:checked').value;
+  const form = $('input[name="h-form"]:checked').value;
+  $('#h-enc-out').textContent = E.encodeHtml($('#h-enc-in').value, ent, { which, form });
+}
+
+// ---- Decode -------------------------------------------------------------------
+
+const BYTE_FORMATS = new Set(['hex', 'decimal', 'base64', 'percent', 'bytes-escapes']);
+const FORMAT_NAMES = Object.fromEntries($$('#d-format option').map((o) => [o.value, o.textContent]));
+function renderDecode() {
+  const s = $('#d-in').value;
+  let format = $('#d-format').value;
+  const note = $('#d-note');
+  note.textContent = '';
+  note.className = 'hint';
+  if (format === 'auto') {
+    format = E.detectFormat(s);
+    if (s.trim() && format) note.textContent = `Detected: ${FORMAT_NAMES[format]}. Pick a format to override.`;
+    else if (s.trim()) note.textContent = 'Could not tell the format. Pick one.';
+  }
+  $('#d-enc-wrap').hidden = !(format && BYTE_FORMATS.has(format));
+  let text = '', units = null, bytes = null;
+  try {
+    if (!format) text = '';
+    else if (BYTE_FORMATS.has(format) || format === 'mojibake') {
+      bytes = format === 'hex' ? E.parseHexBytes(s)
+        : format === 'decimal' ? E.parseDecimalBytes(s)
+        : format === 'base64' ? E.bytesFromBase64(s)
+        : format === 'percent' ? E.parsePercent(s)
+        : format === 'bytes-escapes' ? E.parseByteEscapes(s)
+        : E.mojibakeBytes(s);
+      const enc = format === 'mojibake' ? 'utf-8' : $('#d-enc').value;
+      if (enc === 'utf-8') {
+        units = E.decodeUtf8(bytes);
+        text = units.map((u) => String.fromCodePoint(u.cp)).join('');
+      } else {
+        text = new TextDecoder(enc).decode(new Uint8Array(bytes));
+      }
+    } else if (format === 'js') text = E.parseJsEscapes(s);
+    else if (format === 'css') text = E.parseCssEscapes(s);
+    else if (format === 'html') text = E.decodeHtml(s, ent).text;
+    else if (format === 'codepoints') text = E.fromCodePoints(E.parseCodePoints(s));
+  } catch (err) {
+    note.textContent = err.message;
+    note.className = 'hint error';
+  }
+  $('#d-out').textContent = text;
+  const wrap = $('#d-bytes-wrap');
+  wrap.hidden = !units || !units.length;
+  if (units) {
+    const errs = units.filter((u) => u.error).length;
+    if (errs) note.textContent += (note.textContent ? ' ' : '') + `${errs} ill-formed sequence${errs === 1 ? '' : 's'} replaced with U+FFFD.`;
+    $('#d-bytes tbody').replaceChildren(...units.slice(0, 2000).map((u) => h('tr', { class: u.error ? 'bad' : null },
+      h('td', { class: 'mono' }, String(u.start)),
+      h('td', { class: 'mono' }, E.bytesToHex(bytes.slice(u.start, u.end))),
+      h('td', {}, glyph(u.cp), ' ', h('code', {}, E.uplus(u.cp))),
+      h('td', {}, u.error || ucd.label(u.cp)))));
+  }
+  writeHash('decode', {});
+}
+
+// ---- Compare ------------------------------------------------------------------
+
+function lcsDiff(a, b) {
+  const n = a.length, m = b.length;
+  if (n * m > 4e6) return null;
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { out.push(['=', a[i]]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) out.push(['-', a[i++]]);
+    else out.push(['+', b[j++]]);
+  }
+  while (i < n) out.push(['-', a[i++]]);
+  while (j < m) out.push(['+', b[j++]]);
+  return out;
+}
+
+function renderCompare() {
+  const a = $('#c-a').value, b = $('#c-b').value;
+  const checks = [
+    ['Identical code points', (x) => x],
+    ['Equal after NFC', (x) => x.normalize('NFC')],
+    ['Equal after NFKC', (x) => x.normalize('NFKC')],
+    ['Equal after NFKC and toLowerCase()', (x) => x.normalize('NFKC').toLowerCase()],
+    ['Equal after NFC and removing default-ignorable code points', (x) => E.fromCodePoints(E.codePoints(x.normalize('NFC')).filter((cp) => !ucd.flags(cp).includes('Default_Ignorable_Code_Point')))],
+  ];
+  $('#c-summary').replaceChildren(...(a || b ? checks.map(([label, f]) => {
+    const yes = f(a) === f(b);
+    return h('li', { class: yes ? 'yes' : 'no' }, h('span', { class: 'verdict' }, yes ? 'Yes' : 'No'), ' ', label);
+  }) : []));
+  const ca = E.codePoints(a), cb = E.codePoints(b);
+  const d = lcsDiff(ca, cb);
+  const tb = $('#c-diff tbody');
+  if (!d) { tb.replaceChildren(h('tr', {}, h('td', { colspan: 4, class: 'hint' }, 'Too long to diff here.'))); return; }
+  // Collapse long runs of equal code points.
+  const rows = [];
+  for (let k = 0; k < d.length; k++) {
+    const [op, cp] = d[k];
+    if (op === '=') {
+      let r = k; while (r < d.length && d[r][0] === '=') r++;
+      if (r - k > 6) {
+        const keep = (idx) => idx < k + 2 || idx >= r - 2;
+        for (let x = k; x < r; x++) {
+          if (keep(x)) rows.push(d[x]);
+          else if (x === k + 2) rows.push(['…', r - k - 4]);
+        }
+        k = r - 1;
+        continue;
+      }
+    }
+    rows.push([op, cp]);
+  }
+  tb.replaceChildren(...rows.map(([op, cp]) => op === '…'
+    ? h('tr', { class: 'skip-row' }, h('td', { colspan: 4 }, `${cp.toLocaleString()} matching code points`))
+    : h('tr', { class: op === '-' ? 'del' : op === '+' ? 'ins' : null },
+      h('td', { class: 'op' }, h('span', { 'aria-label': op === '-' ? 'only in A' : op === '+' ? 'only in B' : 'in both' }, op === '-' ? 'A' : op === '+' ? 'B' : '=')),
+      h('td', { class: 'g' }, glyph(cp)),
+      h('td', {}, h('button', { type: 'button', class: 'cpbtn', onclick: () => openChar(cp) }, E.uplus(cp))),
+      h('td', { class: 'name' }, ucd.label(cp)))));
+  if (!rows.length) tb.replaceChildren(h('tr', {}, h('td', { colspan: 4, class: 'hint' }, 'Enter two strings.')));
+}
+
+// ---- Wiring -------------------------------------------------------------------
+
+function applyRoute() {
+  const { tab, params } = readHash();
+  showTab(tab);
+  if (!ucd) return;
+  if (tab === 'inspect' && params.has('s') && params.get('s') !== $('#in-text').value) { $('#in-text').value = params.get('s'); renderInspect(); }
+  if (tab === 'characters') {
+    if (params.has('q') && params.get('q') !== $('#ch-q').value) { $('#ch-q').value = params.get('q'); renderSearch(); }
+    if (params.has('b')) { const b = ucd.block(parseInt(params.get('b'), 16)); if (b && +$('#ch-block').value !== b.start) selectBlock(b.start); }
+    if (params.has('c')) openChar(parseInt(params.get('c'), 16));
+  }
+}
+
+async function load() {
+  const get = (u, kind) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r[kind](); });
+  const [ucdJson, names, entities] = await Promise.all([get('/data/ucd.json', 'json'), get('/data/names.txt', 'text'), get('/data/entities.json', 'json')]);
+  ucd = new UCD(ucdJson, names);
+  ent = E.buildEntityTables(entities);
+  for (const el of $$('.ucd-version')) el.textContent = ucd.version;
+}
+
+function init() {
+  const inText = $('#in-text');
+  const reInspect = debounce(renderInspect, 60);
+  inText.addEventListener('input', reInspect);
+  $('#in-ascii').addEventListener('change', renderInspect);
+
+  const reSearch = debounce(() => { resultLimit = 200; renderSearch(); }, 120);
+  $('#ch-q').addEventListener('input', reSearch);
+  $('#ch-form').addEventListener('submit', (e) => { e.preventDefault(); renderSearch(); });
+  $('#ch-more').addEventListener('click', () => { resultLimit += 400; renderSearch(); });
+  for (const b of $$('[data-q]')) b.addEventListener('click', () => { $('#ch-q').value = b.dataset.q; resultLimit = 200; renderSearch(); });
+  const sel = $('#ch-block');
+  sel.replaceChildren(...ucd.blocks.map((b) => h('option', { value: String(b.start) }, `${b.name} (${E.hex(b.start)}–${E.hex(b.end)})`)));
+  sel.addEventListener('change', () => { blockPage = 0; renderBlock(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || current !== 'characters' || dlg.open) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
+    e.preventDefault();
+    $('#ch-q').focus();
+  });
+
+  $('#h-dec-in').addEventListener('input', debounce(renderHtmlDecode, 60));
+  for (const r of $$('input[name="h-ctx"]')) r.addEventListener('change', renderHtmlDecode);
+  $('#h-enc-in').addEventListener('input', debounce(renderHtmlEncode, 60));
+  for (const r of $$('input[name="h-which"], input[name="h-form"]')) r.addEventListener('change', renderHtmlEncode);
+
+  $('#d-in').addEventListener('input', debounce(renderDecode, 80));
+  $('#d-format').addEventListener('change', renderDecode);
+  $('#d-enc').addEventListener('change', renderDecode);
+  $('#d-inspect').addEventListener('click', () => { inText.value = $('#d-out').textContent; location.hash = 'inspect'; renderInspect(); });
+  $('#d-again').addEventListener('click', () => { $('#d-in').value = $('#d-out').textContent; renderDecode(); });
+
+  const reCompare = debounce(renderCompare, 80);
+  $('#c-a').addEventListener('input', reCompare);
+  $('#c-b').addEventListener('input', reCompare);
+
+  window.addEventListener('hashchange', applyRoute);
+
+  // Starting content, so each tool shows what it does.
+  const { params } = readHash();
+  if (!params.has('s')) inText.value = 'Café \u{1F469}\u{1F3FD}‍\u{1F4BB} ≠ é';
+  if (!$('#h-dec-in').value) $('#h-dec-in').value = 'Fish &amp chips &notit; &#128;5 &#x1F600; &bogus; <a href="?a=1&copy=2&lt=3">';
+  if (!$('#h-enc-in').value) $('#h-enc-in').value = '<p class="note">Café — “quotes” ≂̸ \u{1F600}</p>';
+  if (!$('#d-in').value) $('#d-in').value = 'Caf\\xC3\\xA9 \\xF0\\x9F\\x98 \\xED\\xA0\\x80 ok';
+  if (!$('#c-a').value) { $('#c-a').value = 'Café'; $('#c-b').value = 'Café'; }
+  renderInspect();
+  renderHtmlDecode();
+  renderHtmlEncode();
+  renderDecode();
+  renderCompare();
+  selectBlock(0x2190);
+  applyRoute();
+}
+
+showTab(readHash().tab);
+load().then(() => {
+  $('#loading').remove();
+  init();
+}).catch((err) => {
+  const p = $('#loading');
+  p.textContent = `Could not load the Unicode data (${err.message}). Reload to try again.`;
+  p.className = 'status error';
+});
