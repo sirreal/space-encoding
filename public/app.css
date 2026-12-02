@@ -267,8 +267,13 @@ table.kv.enc code { white-space: pre-wrap; }
   table.kv th { width: 6.5rem; white-space: normal; }
 }
 
-.site-foot { border-top: 1px solid var(--line); padding-block: 1rem 2rem; color: var(--muted); font-size: 0.85rem; }
-.site-foot p { max-width: 80ch; margin: 0; }
+.site-foot {
+  border-top: 1px solid var(--line); padding-block: 1rem 2rem; color: var(--muted); font-size: 0.85rem;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem;
+}
+.site-foot p { max-width: 80ch; margin: 0; flex: 1 1 24rem; }
+.made-with { display: block; flex: none; color: var(--fg); padding: 0.25rem 0; }
+.made-with svg { display: block; width: auto; height: 1rem; }
 
 @media (prefers-reduced-motion: no-preference) {
   .btn, .chip, .cell, .result { transition: background-color 0.12s, border-color 0.12s, color 0.12s; }
