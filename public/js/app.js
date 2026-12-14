@@ -29,8 +29,10 @@ function readHash() {
   const [tab, query = ''] = raw.split('?');
   return { tab: TABS.includes(tab) ? tab : 'inspect', params: new URLSearchParams(query) };
 }
+// While init() renders defaults, leave the hash alone so applyRoute() can read it.
+let booting = true;
 function writeHash(tab, params = {}) {
-  if (tab !== current) return;
+  if (booting || tab !== current) return;
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v) p.set(k, v);
   const q = p.toString();
@@ -82,11 +84,11 @@ function openChar(cp) {
   const body = $('#dlg-body');
   body.replaceChildren(renderDetail(cp));
   if (!dlg.open) dlg.showModal();
-  if (current === 'characters') writeHash('characters', { q: $('#ch-q').value, c: E.hex(cp) });
+  if (current === 'characters') charsHash({ c: E.hex(cp) });
 }
 $('#dlg-prev').addEventListener('click', () => openChar(Math.max(0, dlgCp - 1)));
 $('#dlg-next').addEventListener('click', () => openChar(Math.min(0x10FFFF, dlgCp + 1)));
-dlg.addEventListener('close', () => { if (current === 'characters') writeHash('characters', { q: $('#ch-q').value, b: blockParam }); });
+dlg.addEventListener('close', () => { if (current === 'characters') charsHash(); });
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
 
 function renderDetail(cp) {
@@ -113,13 +115,15 @@ function renderDetail(cp) {
     frag.append(h('p', { class: 'aliases' }, 'Aliases: ', aliases.map(([t, a], i) => [i ? ', ' : '', h('span', {}, a), h('span', { class: 'muted' }, ` (${types[t]})`)])));
   }
   const props = h('table', { class: 'kv' }, h('tbody', {},
-    h('tr', {}, h('th', { scope: 'row' }, 'Category'), h('td', {}, `${GC[gc]} · ${gc.replace(/_/g, ' ')}`)),
+    h('tr', {}, h('th', { scope: 'row' }, 'Category'), h('td', {},
+      h('button', { type: 'button', class: 'linkish', onclick: () => browse(() => selectCategory(GC[gc], true)) }, `${GC[gc]} · ${gc.replace(/_/g, ' ')}`))),
     h('tr', {}, h('th', { scope: 'row' }, 'Block'), h('td', {}, block
-      ? h('button', { type: 'button', class: 'linkish', onclick: () => { dlg.close(); location.hash = 'characters?b=' + E.hex(block.start); } }, `${block.name} (${E.uplus(block.start)}–${E.uplus(block.end)})`)
+      ? h('button', { type: 'button', class: 'linkish', onclick: () => browse(() => selectBlock(block.start, true)) }, `${block.name} (${E.uplus(block.start)}–${E.uplus(block.end)})`)
       : 'No block')),
     assigned ? h('tr', {}, h('th', { scope: 'row' }, 'Script'), h('td', {}, ucd.script(cp))) : null,
     assigned ? h('tr', {}, h('th', { scope: 'row' }, 'Bidi class'), h('td', {}, (ucd.bidi(cp) || '').replace(/_/g, ' '))) : null,
-    ucd.flags(cp).length ? h('tr', {}, h('th', { scope: 'row' }, 'Properties'), h('td', {}, ucd.flags(cp).map((f) => f.replace(/_/g, ' ')).join(', '))) : null,
+    ucd.flags(cp).length ? h('tr', {}, h('th', { scope: 'row' }, 'Properties'), h('td', {}, ucd.flags(cp).map((f, i) => [i ? ', ' : '',
+      h('button', { type: 'button', class: 'linkish', onclick: () => browse(() => selectCategory(f, true)) }, f.replace(/_/g, ' '))]))) : null,
   ));
   frag.append(props);
 
@@ -288,6 +292,22 @@ function renderInspect() {
 
 let resultLimit = 200;
 let blockParam = '';
+let catParam = '';
+
+// The Characters tab keeps its search, block and category in the hash.
+function charsHash(extra = {}) {
+  writeHash('characters', { q: $('#ch-q').value, b: blockParam, cat: catParam, ...extra });
+}
+
+// Go to the Characters tab from the detail dialog and show a block or category.
+function browse(show) {
+  dlg.close();
+  if (current !== 'characters') {
+    history.pushState(null, '', '#characters');
+    showTab('characters');
+  }
+  show();
+}
 
 function queryHits(q) {
   // Exact hits that come before name matches.
@@ -321,7 +341,7 @@ function resultItem(cp, via) {
 
 function renderSearch() {
   const q = $('#ch-q').value;
-  writeHash('characters', { q, b: blockParam });
+  charsHash();
   const list = $('#ch-results');
   const exact = queryHits(q);
   const words = q.trim();
@@ -340,8 +360,13 @@ function renderSearch() {
   $('#ch-count').textContent = !words ? '' : total ? `${total.toLocaleString()} match${total === 1 ? '' : 'es'}` : 'No characters match.';
   $('#ch-more-wrap').hidden = r.total <= resultLimit;
   const blocks = nameable ? ucd.blocksMatching(words) : [];
-  $('#ch-blockhits').replaceChildren(...(blocks.length ? [h('span', { class: 'muted' }, 'Blocks: '),
-    ...blocks.slice(0, 12).map((b) => h('button', { type: 'button', class: 'chip', onclick: () => selectBlock(b.start, true) }, b.name))] : []));
+  const cats = nameable ? ucd.categoriesMatching(words) : [];
+  $('#ch-blockhits').replaceChildren(
+    ...(cats.length ? [h('span', { class: 'muted' }, 'Categories: '),
+      ...cats.slice(0, 12).map((k) => h('button', { type: 'button', class: 'chip', onclick: () => selectCategory(k, true) }, ucd.categoryLabel(k)))] : []),
+    ...(cats.length && blocks.length ? [h('span', { class: 'break' })] : []),
+    ...(blocks.length ? [h('span', { class: 'muted' }, 'Blocks: '),
+      ...blocks.slice(0, 12).map((b) => h('button', { type: 'button', class: 'chip', onclick: () => selectBlock(b.start, true) }, b.name))] : []));
 }
 
 let blockPage = 0;
@@ -359,7 +384,7 @@ function renderBlock() {
   const start = +$('#ch-block').value;
   const b = ucd.blocks.find((x) => x.start === start) || ucd.blocks[0];
   blockParam = E.hex(b.start);
-  writeHash('characters', { q: $('#ch-q').value, b: blockParam });
+  charsHash();
   const size = b.end - b.start + 1;
   const pages = Math.ceil(size / PAGE);
   blockPage = Math.min(blockPage, pages - 1);
@@ -391,6 +416,57 @@ function renderBlock() {
       h('button', { type: 'button', class: 'btn small', disabled: blockPage === 0, onclick: () => { blockPage--; renderBlock(); } }, '‹ Previous'),
       h('span', {}, `${E.uplus(from)}–${E.uplus(to)} · page ${blockPage + 1} of ${pages}`),
       h('button', { type: 'button', class: 'btn small', disabled: blockPage === pages - 1, onclick: () => { blockPage++; renderBlock(); } }, 'Next ›'));
+  }
+}
+
+let catPage = 0;
+function selectCategory(key, scroll = false) {
+  if (!ucd.categoryKind(key)) return;
+  $('#ch-cat').value = key;
+  catPage = 0;
+  renderCategory();
+  if (scroll) $('#t-cat').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function renderCategory() {
+  const key = $('#ch-cat').value;
+  catParam = key;
+  charsHash();
+  const ranges = ucd.categoryRanges(key);
+  const total = ranges.reduce((n, [s, e]) => n + e - s + 1, 0);
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  catPage = Math.min(catPage, pages - 1);
+  const n = (k, one, many) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+  $('#ch-catinfo').textContent = `${n(total, 'code point', 'code points')} in ${n(ranges.length, 'range', 'ranges')}`;
+
+  const list = $('#ch-catranges');
+  const MAX_RANGES = 400;
+  list.querySelector('summary').textContent = ranges.length > MAX_RANGES ? `Ranges (first ${MAX_RANGES.toLocaleString()})` : 'Ranges';
+  list.querySelector('p').textContent = ranges.slice(0, MAX_RANGES)
+    .map(([s, e]) => s === e ? E.uplus(s) : `${E.uplus(s)}–${E.uplus(e)}`).join(', ');
+
+  // The code points on this page.
+  const cps = [];
+  let skip = catPage * PAGE;
+  for (const [s, e] of ranges) {
+    const size = e - s + 1;
+    if (skip >= size) { skip -= size; continue; }
+    for (let cp = s + skip; cp <= e && cps.length < PAGE; cp++) cps.push(cp);
+    skip = 0;
+    if (cps.length >= PAGE) break;
+  }
+  $('#ch-catgrid').replaceChildren(...cps.map((cp) => {
+    const un = ucd.gc(cp) === 'Unassigned' && !E.isNoncharacter(cp);
+    return h('li', {}, h('button', { type: 'button', class: 'cell' + (un ? ' unassigned' : ''),
+      'aria-label': `${E.uplus(cp)} ${ucd.label(cp)}`, onclick: () => openChar(cp) },
+      un ? h('span', { class: 'glyph', 'aria-hidden': 'true' }, '') : glyph(cp), h('span', { class: 'cellcp', 'aria-hidden': 'true' }, E.hex(cp))));
+  }));
+  const pager = $('#ch-catpager');
+  pager.replaceChildren();
+  if (pages > 1) {
+    pager.append(
+      h('button', { type: 'button', class: 'btn small', disabled: catPage === 0, onclick: () => { catPage--; renderCategory(); } }, '‹ Previous'),
+      h('span', {}, `${E.uplus(cps[0])}–${E.uplus(cps[cps.length - 1])} · page ${(catPage + 1).toLocaleString()} of ${pages.toLocaleString()}`),
+      h('button', { type: 'button', class: 'btn small', disabled: catPage === pages - 1, onclick: () => { catPage++; renderCategory(); } }, 'Next ›'));
   }
 }
 
@@ -557,6 +633,7 @@ function applyRoute() {
   if (tab === 'characters') {
     if (params.has('q') && params.get('q') !== $('#ch-q').value) { $('#ch-q').value = params.get('q'); renderSearch(); }
     if (params.has('b')) { const b = ucd.block(parseInt(params.get('b'), 16)); if (b && +$('#ch-block').value !== b.start) selectBlock(b.start); }
+    if (params.has('cat') && params.get('cat') !== $('#ch-cat').value) selectCategory(params.get('cat'));
     if (params.has('c')) openChar(parseInt(params.get('c'), 16));
   }
 }
@@ -583,6 +660,14 @@ function init() {
   const sel = $('#ch-block');
   sel.replaceChildren(...ucd.blocks.map((b) => h('option', { value: String(b.start) }, `${b.name} (${E.hex(b.start)}–${E.hex(b.end)})`)));
   sel.addEventListener('change', () => { blockPage = 0; renderBlock(); });
+  const catSel = $('#ch-cat');
+  const keys = ucd.categoryKeys();
+  const group = (label, list) => h('optgroup', { label }, list.map((k) => h('option', { value: k }, ucd.categoryLabel(k))));
+  catSel.replaceChildren(
+    group('General_Category groups', keys.filter((k) => ucd.categoryKind(k) === 'group')),
+    group('General_Category values', keys.filter((k) => ucd.categoryKind(k) === 'gc')),
+    group('Binary properties', keys.filter((k) => ucd.categoryKind(k) === 'prop')));
+  catSel.addEventListener('change', () => { catPage = 0; renderCategory(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== '/' || current !== 'characters' || dlg.open) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
@@ -620,7 +705,9 @@ function init() {
   renderDecode();
   renderCompare();
   selectBlock(0x2190);
+  selectCategory('Zs');
   applyRoute();
+  booting = false;
 }
 
 showTab(readHash().tab);

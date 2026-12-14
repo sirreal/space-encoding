@@ -85,6 +85,17 @@
     <div id="ch-blockinfo" class="hint"></div>
     <div id="ch-grid" class="chart" role="grid" aria-labelledby="t-browse"></div>
     <div id="ch-pager" class="pager"></div>
+
+    <h3 id="t-cat">Browse a category</h3>
+    <p class="hint">Every code point has one General_Category value, such as <code>Zs</code> (Space_Separator). Binary properties, such as <code>Noncharacter_Code_Point</code>, cut across those values. Search finds both: try <button type="button" class="linkish" data-q="space separator">space separator</button>, <button type="button" class="linkish" data-q="gc=Cc">gc=Cc</button> or <button type="button" class="linkish" data-q="NChar">NChar</button>.</p>
+    <div class="row">
+      <label class="field-label" for="ch-cat">Category or property</label>
+      <select id="ch-cat"></select>
+    </div>
+    <div id="ch-catinfo" class="hint" aria-live="polite"></div>
+    <details id="ch-catranges" class="ranges"><summary>Ranges</summary><p tabindex="0"></p></details>
+    <ul id="ch-catgrid" class="chart flow" aria-labelledby="t-cat"></ul>
+    <div id="ch-catpager" class="pager"></div>
   </section>
 
   <!-- HTML -->
