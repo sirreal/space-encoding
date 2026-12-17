@@ -88,6 +88,25 @@ export function utf8ByteRole(b) {
     text: `Lead byte of a ${['', '', 'two', 'three', 'four'][len]}-byte sequence for U+${hex(lo)}–U+${hex(hi)}. Next byte: ${hex(nlo, 2)}–${hex(nhi, 2)}${why ? `; ${why}` : ''}.` };
 }
 
+// How UTF-16 lays out a code point. Above U+FFFF, the code point minus
+// 0x10000 (20 bits) splits into two 10-bit halves behind fixed prefixes.
+export function utf16Layout(cp) {
+  const bin = (n, w) => n.toString(2).padStart(w, '0');
+  if (cp < 0x10000) return { pair: false, value: cp, units: [{ prefix: '', bits: bin(cp, 16), hi: 15, lo: 0, unit: cp }] };
+  const v = cp - 0x10000;
+  return { pair: true, value: v, units: [
+    { prefix: '110110', bits: bin(v >> 10, 10), hi: 19, lo: 10, unit: 0xD800 + (v >> 10) },
+    { prefix: '110111', bits: bin(v & 0x3FF, 10), hi: 9, lo: 0, unit: 0xDC00 + (v & 0x3FF) },
+  ] };
+}
+
+// A code unit's bytes, big- or little-endian.
+export const unitBytes = (u, size, le) => {
+  const out = [];
+  for (let i = size - 1; i >= 0; i--) out.push((u >>> (i * 8)) & 255);
+  return le ? out.reverse() : out;
+};
+
 export function utf16(cp) {
   if (cp < 0x10000) return [cp];
   const v = cp - 0x10000;

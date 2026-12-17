@@ -6,6 +6,6 @@
   },
   "meta": {
     "title": "Encoding: Unicode and text encoding tools",
-    "description": "Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. See how UTF-8 lays out bits. Search Unicode by name, decode bytes and escapes, and compare strings."
+    "description": "Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. See how UTF-8, UTF-16 and UTF-32 lay out bits. Search Unicode by name, decode bytes and escapes, and compare strings."
   }
 }
