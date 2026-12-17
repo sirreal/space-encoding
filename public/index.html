@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Encoding: Unicode and text encoding tools</title>
-<meta name="description" content="Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. Search Unicode 18.0 by name, decode bytes and escapes, and compare strings.">
+<meta name="description" content="Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. See how UTF-8 lays out bits. Search Unicode 18.0 by name, decode bytes and escapes, and compare strings.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f4fd1'/%3E%3Ctext x='16' y='22' font-family='ui-monospace,monospace' font-size='15' font-weight='700' fill='white' text-anchor='middle'%3EU+%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/app.css">
@@ -22,6 +22,7 @@
         <li><a href="#inspect" data-tab="inspect">Inspect</a></li>
         <li><a href="#characters" data-tab="characters">Characters</a></li>
         <li><a href="#html" data-tab="html">HTML refs</a></li>
+        <li><a href="#utf8" data-tab="utf8">UTF-8</a></li>
         <li><a href="#decode" data-tab="decode">Decode</a></li>
         <li><a href="#compare" data-tab="compare">Compare</a></li>
       </ul>
@@ -146,6 +147,41 @@
         <pre id="h-enc-out" class="out"></pre>
         <p class="hint">Where a character has several names, the shortest common one is used. A character's detail view lists every name.</p>
       </section>
+    </div>
+  </section>
+
+  <!-- UTF-8 -->
+  <section data-panel="utf8" aria-labelledby="t-utf8" hidden>
+    <h2 id="t-utf8">How UTF-8 lays out bytes</h2>
+    <p class="hint">UTF-8 stores a code point in one to four bytes. The high bits of the first byte say how many: <code>0</code> for one, <code>110</code> for two, <code>1110</code> for three, <code>11110</code> for four. Each following byte starts with <code>10</code> and carries six more bits of the code point.</p>
+    <label class="field-label" for="u8-text">Text</label>
+    <textarea id="u8-text" class="big" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+    <p class="hint">Edges of each length: <span id="u8-edges"></span></p>
+    <label class="check"><input type="checkbox" id="u8-overlong"> Show overlong forms</label>
+    <p id="u8-overnote" class="hint" hidden>An overlong form pads the code point with zeros (marked) to use more bytes than it needs. Decoders must reject them: <code>C0 AF</code>, an overlong <code>/</code>, once slipped past path filters.</p>
+    <div id="u8-cards" class="u8-cards"></div>
+    <p id="u8-more" class="hint" hidden></p>
+
+    <h3 id="t-u8forms">The four forms</h3>
+    <div class="scroll" tabindex="0" role="region" aria-labelledby="t-u8forms">
+      <table id="u8-forms" class="u8-forms">
+        <thead><tr><th scope="col">Code points</th><th scope="col">Bits</th><th scope="col">Byte 1</th><th scope="col">Byte 2</th><th scope="col">Byte 3</th><th scope="col">Byte 4</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint">The lead byte and continuation bytes never share a value, so a decoder dropped at any byte finds the next character start. ASCII bytes never occur inside a longer sequence. Sorting UTF-8 bytes sorts by code point.</p>
+
+    <h3 id="t-u8map">Every byte value</h3>
+    <p class="hint">Select a byte for its role. Outlined bytes appear in the text above.</p>
+    <ul id="u8-legend" class="u8-legend"></ul>
+    <div id="u8-map" class="chart u8-map" role="grid" aria-labelledby="t-u8map"></div>
+    <p id="u8-byte" class="u8-byte" aria-live="polite"></p>
+    <h4>Lead bytes with a narrower second byte</h4>
+    <div class="scroll" tabindex="0" role="region" aria-label="Lead bytes with a narrower second byte">
+      <table id="u8-second" class="u8-second">
+        <thead><tr><th scope="col">Lead</th><th scope="col">Second byte</th><th scope="col">Why</th></tr></thead>
+        <tbody></tbody>
+      </table>
     </div>
   </section>
 

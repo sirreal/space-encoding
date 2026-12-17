@@ -37,6 +37,57 @@ export function utf8(cp) {
   return [0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63)];
 }
 
+// Payload bits per byte for each UTF-8 length, high byte first.
+export const UTF8_FORMS = [
+  { len: 1, min: 0, max: 0x7F, payload: [7] },
+  { len: 2, min: 0x80, max: 0x7FF, payload: [5, 6] },
+  { len: 3, min: 0x800, max: 0xFFFF, payload: [4, 6, 6] },
+  { len: 4, min: 0x10000, max: 0x10FFFF, payload: [3, 6, 6, 6] },
+];
+export const utf8Length = (cp) => UTF8_FORMS.find((f) => cp <= f.max).len;
+
+// How UTF-8 lays out a code point in `len` bytes. Each byte has its fixed
+// prefix bits and the payload bits it takes from the code point, with that
+// slice's bit positions. A `len` above the shortest gives an overlong form.
+export function utf8Layout(cp, len = utf8Length(cp)) {
+  const sizes = UTF8_FORMS[len - 1].payload;
+  let shift = sizes.reduce((a, b) => a + b, 0);
+  return sizes.map((n, i) => {
+    shift -= n;
+    const prefix = len === 1 ? '0' : i === 0 ? '1'.repeat(len) + '0' : '10';
+    const bits = ((cp >> shift) & ((1 << n) - 1)).toString(2).padStart(n, '0');
+    return { prefix, bits, hi: shift + n - 1, lo: shift, byte: parseInt(prefix + bits, 2) };
+  });
+}
+
+// Lead bytes whose next byte is narrower than 80–BF, per Unicode Table 3-7.
+export const UTF8_SECOND = new Map([
+  [0xE0, [0xA0, 0xBF, 'lower values give overlong forms of U+0000–U+07FF']],
+  [0xED, [0x80, 0x9F, 'higher values encode surrogates U+D800–U+DFFF']],
+  [0xF0, [0x90, 0xBF, 'lower values give overlong forms of U+0000–U+FFFF']],
+  [0xF4, [0x80, 0x8F, 'higher values go above U+10FFFF']],
+]);
+
+// What a byte value can be in well-formed UTF-8.
+export function utf8ByteRole(b) {
+  if (b <= 0x7F) return { role: 'ascii', text: 'ASCII. A whole character; never part of a longer sequence.' };
+  if (b <= 0xBF) return { role: 'cont', text: `Continuation byte. Carries six payload bits: ${(b & 63).toString(2).padStart(6, '0')}.` };
+  if (b <= 0xC1) return { role: 'never', text: `Never valid. As a lead byte it could only start an overlong two-byte form of U+${hex(((b & 0x1F) << 6))}–U+${hex(((b & 0x1F) << 6) + 63)}.` };
+  if (b >= 0xF5) return { role: 'never', text: b <= 0xF7 ? 'Never valid. It would start a four-byte form above U+10FFFF.'
+    : b <= 0xFD ? `Never valid. RFC 2279 used it to start a ${b <= 0xFB ? 'five-byte form, for U+200000–U+3FFFFFF' : 'six-byte form, for U+4000000–U+7FFFFFFF'}. RFC 3629 (2003) cut UTF-8 off at U+10FFFF.`
+    : 'Never valid, in any version of UTF-8.' };
+  const len = b <= 0xDF ? 2 : b <= 0xEF ? 3 : 4;
+  const form = UTF8_FORMS[len - 1];
+  const bits = form.payload.slice(1).reduce((a, n) => a + n, 0);
+  let lo = (b & ((1 << form.payload[0]) - 1)) << bits;
+  let hi = lo + (1 << bits) - 1;
+  lo = Math.max(lo, form.min); hi = Math.min(hi, form.max);
+  if (b === 0xED) hi = 0xD7FF;
+  const [nlo, nhi, why] = UTF8_SECOND.get(b) || [0x80, 0xBF, null];
+  return { role: 'lead' + len, len, lo, hi, next: [nlo, nhi], why,
+    text: `Lead byte of a ${['', '', 'two', 'three', 'four'][len]}-byte sequence for U+${hex(lo)}–U+${hex(hi)}. Next byte: ${hex(nlo, 2)}–${hex(nhi, 2)}${why ? `; ${why}` : ''}.` };
+}
+
 export function utf16(cp) {
   if (cp < 0x10000) return [cp];
   const v = cp - 0x10000;

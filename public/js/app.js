@@ -23,7 +23,7 @@ let ent = null;
 
 // ---- Routing ----------------------------------------------------------------
 
-const TABS = ['inspect', 'characters', 'html', 'decode', 'compare'];
+const TABS = ['inspect', 'characters', 'html', 'utf8', 'decode', 'compare'];
 function readHash() {
   const raw = location.hash.slice(1);
   const [tab, query = ''] = raw.split('?');
@@ -502,6 +502,151 @@ function renderHtmlEncode() {
   $('#h-enc-out').textContent = E.encodeHtml($('#h-enc-in').value, ent, { which, form });
 }
 
+// ---- UTF-8 --------------------------------------------------------------------
+
+// Payload slices get a color by bit position, so bits 5–0 look the same in
+// every form: the last byte is always u3.
+const u8class = (len, i) => 'u' + (4 - len + i);
+const bitRange = (x) => x.hi === x.lo ? `bit ${x.lo}` : `bits ${x.hi}–${x.lo}`;
+const U8_EDGES = [0x7F, 0x80, 0x7FF, 0x800, 0xFFFF, 0x10000, 0x10FFFF];
+const U8_MAX_CARDS = 24;
+
+// One byte's bits: prefix, then payload. `extra` marks leading payload bits
+// that an overlong form wastes on zeros.
+function u8bits(x, cls, extra = 0) {
+  return h('span', { class: 'u8b' },
+    h('span', { class: 'pre' }, x.prefix),
+    extra ? h('span', { class: 'waste' }, x.bits.slice(0, Math.min(extra, x.bits.length))) : null,
+    extra < x.bits.length ? h('span', { class: cls }, x.bits.slice(Math.max(0, extra))) : null);
+}
+
+function u8card(cp, overlong) {
+  const lone = E.isSurrogate(cp);
+  const len = E.utf8Length(cp);
+  const lay = E.utf8Layout(cp, len);
+  const total = lay.reduce((a, x) => a + x.bits.length, 0);
+  const width = Math.ceil(total / 4) * 4;
+  const bin = cp.toString(2).padStart(width, '0');
+
+  // Code point in binary, a hex digit over each nibble. Bits are colored by
+  // the byte that will carry them; bits above the form's payload are dim.
+  const owner = [];
+  lay.forEach((x, i) => { for (let k = x.hi; k >= x.lo; k--) owner[k] = u8class(len, i); });
+  const nibbles = [];
+  for (let n = 0; n < width / 4; n++) {
+    const bits = [];
+    for (let k = 0; k < 4; k++) {
+      const pos = width - 1 - (n * 4 + k);
+      bits.push(h('span', { class: owner[pos] || 'unused' }, bin[n * 4 + k]));
+    }
+    nibbles.push(h('span', { class: 'nib' }, h('span', { class: 'hexd' }, E.hex(cp, width / 4)[n]), h('span', { class: 'nbits' }, bits)));
+  }
+
+  const cols = lay.map((x, i) => {
+    const cls = u8class(len, i);
+    return h('div', { class: 'u8col' },
+      h('span', { class: 'u8b from', 'aria-hidden': 'true' }, h('span', { class: 'pre ghost' }, x.prefix), h('span', { class: cls }, x.bits)),
+      h('span', { class: 'u8cap' }, '↓ ', bitRange(x)),
+      u8bits(x, cls),
+      h('span', { class: 'u8hex' }, E.hex(x.byte, 2)),
+      h('span', { class: 'u8role' }, len === 1 ? 'ASCII' : i === 0 ? `lead, ${len} bytes` : 'continuation'));
+  });
+
+  const rows = [];
+  if (overlong && !lone) {
+    for (let l = len + 1; l <= 4; l++) {
+      const o = E.utf8Layout(cp, l);
+      const waste = o.reduce((a, x) => a + x.bits.length, 0) - total;
+      let left = waste;
+      rows.push(h('li', {},
+        h('span', { class: 'olen' }, `${l} bytes`),
+        h('span', { class: 'obytes' }, o.map((x, i) => {
+          const e = Math.min(left, x.bits.length); left -= e;
+          return [i ? ' ' : '', u8bits(x, u8class(l, i), e)];
+        })),
+        h('code', {}, E.bytesToHex(o.map((x) => x.byte)))));
+    }
+  }
+
+  return h('article', { class: 'u8card' + (lone ? ' lone' : '') },
+    h('header', {},
+      glyph(cp),
+      h('button', { type: 'button', class: 'cpbtn', onclick: () => openChar(cp) }, E.uplus(cp)),
+      h('span', { class: 'name' }, ucd.label(cp)),
+      h('span', { class: 'muted' }, `${len} byte${len === 1 ? '' : 's'}`)),
+    lone ? h('p', { class: 'hint error' }, `Lone surrogate. UTF-8 cannot encode it; an encoder writes EF BF BD (U+FFFD) instead. Below is the three-byte pattern it would take, which a decoder must reject.`) : null,
+    h('div', { class: 'u8cp' },
+      h('span', { class: 'u8k' }, 'Code point'),
+      h('span', { class: 'nibs', role: 'img', 'aria-label': `${E.uplus(cp)} in binary: ${bin.slice(width - total)}` }, nibbles),
+      width > total ? h('span', { class: 'hint u8note' }, `${total} payload bits. The dim bits are 0 for every code point in this form.`) : null),
+    h('div', { class: 'u8cols' }, cols),
+    rows.length ? h('div', { class: 'u8over' }, h('ul', { 'aria-label': 'Overlong forms' }, rows)) : null);
+}
+
+function renderUtf8() {
+  const s = $('#u8-text').value;
+  writeHash('utf8', { s });
+  const cps = E.codePoints(s);
+  const overlong = $('#u8-overlong').checked;
+  $('#u8-overnote').hidden = !overlong;
+  $('#u8-cards').replaceChildren(...cps.slice(0, U8_MAX_CARDS).map((cp) => u8card(cp, overlong)));
+  if (!cps.length) $('#u8-cards').append(h('p', { class: 'hint' }, 'Type a character to see its bytes.'));
+  const more = $('#u8-more');
+  more.hidden = cps.length <= U8_MAX_CARDS;
+  more.textContent = `Showing the first ${U8_MAX_CARDS} of ${cps.length.toLocaleString()} code points.`;
+
+  const lens = new Set(cps.map(E.utf8Length));
+  for (const tr of $$('#u8-forms tbody tr')) tr.classList.toggle('on', lens.has(+tr.dataset.len));
+  const used = new Set(E.utf8Bytes(s));
+  for (const b of $$('#u8-map .cell')) b.classList.toggle('used', used.has(+b.dataset.b));
+}
+
+function initUtf8() {
+  $('#u8-edges').replaceChildren(...U8_EDGES.map((cp) =>
+    h('button', { type: 'button', class: 'chip', onclick: () => { $('#u8-text').value = String.fromCodePoint(cp); renderUtf8(); } }, E.uplus(cp))));
+
+  $('#u8-forms tbody').replaceChildren(...E.UTF8_FORMS.map((f) => {
+    const lay = E.utf8Layout(f.min, f.len);
+    const total = f.payload.reduce((a, b) => a + b, 0);
+    return h('tr', { 'data-len': f.len },
+      h('td', { class: 'mono' }, `${E.uplus(f.min)}–${E.uplus(f.max)}`),
+      h('td', {}, String(total)),
+      ...[0, 1, 2, 3].map((i) => h('td', { class: 'mono' }, lay[i]
+        ? h('span', { class: 'u8b' }, h('span', { class: 'pre' }, lay[i].prefix), h('span', { class: u8class(f.len, i) }, 'x'.repeat(lay[i].bits.length)))
+        : '')));
+  }));
+
+  const NAMES = { ascii: 'ASCII', cont: 'Continuation', lead2: 'Lead, 2 bytes', lead3: 'Lead, 3 bytes', lead4: 'Lead, 4 bytes', never: 'Never valid' };
+  const roles = Array.from({ length: 256 }, (_, b) => E.utf8ByteRole(b));
+  const count = {};
+  for (const r of roles) count[r.role] = (count[r.role] || 0) + 1;
+  $('#u8-legend').replaceChildren(...Object.entries(NAMES).map(([k, v]) => h('li', {}, h('span', { class: 'sw r-' + k }), `${v} (${count[k]})`)));
+
+  const show = (b) => {
+    const r = roles[b];
+    $('#u8-byte').replaceChildren(h('strong', { class: 'mono' }, `${E.hex(b, 2)} = ${b.toString(2).padStart(8, '0')}`), ' ', r.text);
+    for (const c of $$('#u8-map .cell')) c.classList.toggle('sel', +c.dataset.b === b);
+  };
+  const rows = [h('div', { role: 'row', class: 'chart-row head' }, h('span', { role: 'columnheader', class: 'rowhead' }, ''),
+    ...Array.from({ length: 16 }, (_, i) => h('span', { role: 'columnheader' }, i.toString(16).toUpperCase())))];
+  for (let hi = 0; hi < 16; hi++) {
+    rows.push(h('div', { role: 'row', class: 'chart-row' },
+      h('span', { role: 'rowheader', class: 'rowhead' }, hi.toString(16).toUpperCase() + 'x'),
+      Array.from({ length: 16 }, (_, lo) => {
+        const b = hi * 16 + lo;
+        return h('span', { role: 'gridcell' }, h('button', { type: 'button', class: 'cell r-' + roles[b].role, 'data-b': b,
+          'aria-label': `${E.hex(b, 2)}: ${NAMES[roles[b].role]}`, onclick: () => show(b) }, E.hex(b, 2)));
+      })));
+  }
+  $('#u8-map').replaceChildren(...rows);
+  $('#u8-second tbody').replaceChildren(...[...E.UTF8_SECOND].map(([b, [lo, hi, why]]) => h('tr', {},
+    h('td', { class: 'mono' }, E.hex(b, 2)), h('td', { class: 'mono' }, `${E.hex(lo, 2)}–${E.hex(hi, 2)}`), h('td', {}, why[0].toUpperCase() + why.slice(1) + '.'))));
+  show(0xE2);
+
+  $('#u8-text').addEventListener('input', debounce(renderUtf8, 60));
+  $('#u8-overlong').addEventListener('change', renderUtf8);
+}
+
 // ---- Decode -------------------------------------------------------------------
 
 const BYTE_FORMATS = new Set(['hex', 'decimal', 'base64', 'percent', 'bytes-escapes']);
@@ -630,6 +775,7 @@ function applyRoute() {
   showTab(tab);
   if (!ucd) return;
   if (tab === 'inspect' && params.has('s') && params.get('s') !== $('#in-text').value) { $('#in-text').value = params.get('s'); renderInspect(); }
+  if (tab === 'utf8' && params.has('s') && params.get('s') !== $('#u8-text').value) { $('#u8-text').value = params.get('s'); renderUtf8(); }
   if (tab === 'characters') {
     if (params.has('q') && params.get('q') !== $('#ch-q').value) { $('#ch-q').value = params.get('q'); renderSearch(); }
     if (params.has('b')) { const b = ucd.block(parseInt(params.get('b'), 16)); if (b && +$('#ch-block').value !== b.start) selectBlock(b.start); }
@@ -690,18 +836,22 @@ function init() {
   $('#c-a').addEventListener('input', reCompare);
   $('#c-b').addEventListener('input', reCompare);
 
+  initUtf8();
+
   window.addEventListener('hashchange', applyRoute);
 
   // Starting content, so each tool shows what it does.
-  const { params } = readHash();
-  if (!params.has('s')) inText.value = 'Café \u{1F469}\u{1F3FD}‍\u{1F4BB} ≠ é';
+  const { tab, params } = readHash();
+  if (tab !== 'inspect' || !params.has('s')) inText.value = 'Café \u{1F469}\u{1F3FD}‍\u{1F4BB} ≠ é';
   if (!$('#h-dec-in').value) $('#h-dec-in').value = 'Fish &amp chips &notit; &#128;5 &#x1F600; &bogus; <a href="?a=1&copy=2&lt=3">';
   if (!$('#h-enc-in').value) $('#h-enc-in').value = '<p class="note">Café — “quotes” ≂̸ \u{1F600}</p>';
+  if (!$('#u8-text').value) $('#u8-text').value = 'Aé€😀';
   if (!$('#d-in').value) $('#d-in').value = 'Caf\\xC3\\xA9 \\xF0\\x9F\\x98 \\xED\\xA0\\x80 ok';
   if (!$('#c-a').value) { $('#c-a').value = 'Café'; $('#c-b').value = 'Café'; }
   renderInspect();
   renderHtmlDecode();
   renderHtmlEncode();
+  renderUtf8();
   renderDecode();
   renderCompare();
   selectBlock(0x2190);
