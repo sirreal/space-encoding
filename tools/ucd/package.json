@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Generates site/data/ from the Unicode Character Database. Not part of the deploy.",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "devDependencies": {
+    "@unicode/unicode-18.0.0": "2.1.0"
+  }
+}
