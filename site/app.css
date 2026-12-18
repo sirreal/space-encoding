@@ -23,10 +23,14 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; padding: 0 0.3em;
 
 .views ul {
   display: flex; justify-content: center; flex-wrap: wrap; gap: 0.35rem 1.25rem;
-  list-style: none; padding: 0; margin: 0 0 1rem;
+  list-style: none; padding: 0; margin: 0 0 0.5rem;
 }
 .views a { display: block; white-space: nowrap; padding: 0.2rem 0; }
 .views a[aria-current] { color: #000; text-decoration: none; font-weight: bold; border-bottom: 2px solid; }
+
+@media (max-width: 60rem) {
+  .views ul { justify-content: start; gap: 0.25rem 1rem; }
+}
 
 main { padding-bottom: 2rem; }
 h3 { font-size: 1.25rem; margin: 1.5rem 0 0.5rem; }
