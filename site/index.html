@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Encoding: Unicode and text encoding tools</title>
 <meta name="description" content="Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. See how UTF-8, UTF-16 and UTF-32 lay out bits. Search Unicode 18.0 by name, decode bytes and escapes, and compare strings.">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f4fd1'/%3E%3Ctext x='16' y='22' font-family='ui-monospace,monospace' font-size='15' font-weight='700' fill='white' text-anchor='middle'%3EU+%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/sirreal.css">
 <link rel="stylesheet" href="/app.css">
 <link rel="preload" href="/data/names.txt" as="fetch" crossorigin>
 <link rel="preload" href="/data/ucd.json" as="fetch" crossorigin>
@@ -14,23 +15,29 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="site">
-  <div class="wrap bar">
-    <h1 class="brand"><a href="#inspect">Encoding</a></h1>
-    <nav aria-label="Tools">
-      <ul>
-        <li><a href="#inspect" data-tab="inspect">Inspect</a></li>
-        <li><a href="#characters" data-tab="characters">Characters</a></li>
-        <li><a href="#html" data-tab="html">HTML refs</a></li>
-        <li><a href="#utf" data-tab="utf">UTF explainer</a></li>
-        <li><a href="#decode" data-tab="decode">Decode</a></li>
-        <li><a href="#compare" data-tab="compare">Compare</a></li>
-      </ul>
-    </nav>
-  </div>
+<header class="site-header">
+	<nav class="site-nav" aria-label="sirre.al">
+		<ul>
+			<li><b><a class="globe" href="https://sirre.al/" rel="home">sirre.al</a></b></li>
+			<li><a href="https://sirre.al/about/">About</a></li>
+			<li><a href="https://sirre.al/tools/">Tools</a></li>
+			<li><a href="https://sirre.al/fun/">Fun</a></li>
+		</ul>
+	</nav>
+	<h1 id="tool-title">Encoding</h1>
 </header>
 
-<main id="main" class="wrap" tabindex="-1">
+<main id="main" tabindex="-1" aria-labelledby="tool-title">
+  <nav class="views" aria-label="Encoding">
+    <ul>
+      <li><a href="#inspect" data-tab="inspect">Inspect</a></li>
+      <li><a href="#characters" data-tab="characters">Characters</a></li>
+      <li><a href="#html" data-tab="html">HTML refs</a></li>
+      <li><a href="#utf" data-tab="utf">UTF explainer</a></li>
+      <li><a href="#decode" data-tab="decode">Decode</a></li>
+      <li><a href="#compare" data-tab="compare">Compare</a></li>
+    </ul>
+  </nav>
   <p id="loading" class="status" role="status">Loading Unicode data…</p>
 
   <!-- Inspect -->
@@ -84,7 +91,7 @@
       <select id="ch-block"></select>
     </div>
     <div id="ch-blockinfo" class="hint"></div>
-    <div id="ch-grid" class="chart" role="grid" aria-labelledby="t-browse"></div>
+    <div id="ch-grid" tabindex="0" class="chart" role="grid" aria-labelledby="t-browse"></div>
     <div id="ch-pager" class="pager"></div>
 
     <h3 id="t-cat">Browse a category</h3>
@@ -107,7 +114,7 @@
         <h3 id="t-hdec">Decode</h3>
         <p class="hint">Follows the HTML tokenizer: longest match, legacy references without a semicolon, the attribute-value rule, numeric fix-ups and parse errors.</p>
         <label class="field-label" for="h-dec-in">HTML source</label>
-        <textarea id="h-dec-in" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        <textarea id="h-dec-in" class="source-editor" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
         <fieldset class="inline">
           <legend>Context</legend>
           <label><input type="radio" name="h-ctx" value="text" checked> Text (data or RCDATA)</label>
@@ -175,7 +182,7 @@
     <h4 id="t-u8map">Every byte value</h4>
     <p class="hint">Select a byte for its role. Outlined bytes appear in the text above.</p>
     <ul id="u8-legend" class="u8-legend"></ul>
-    <div id="u8-map" class="chart u8-map" role="grid" aria-labelledby="t-u8map"></div>
+    <div id="u8-map" tabindex="0" class="chart u8-map" role="grid" aria-labelledby="t-u8map"></div>
     <p id="u8-byte" class="u8-byte" aria-live="polite"></p>
     <h4>Lead bytes with a narrower second byte</h4>
     <div class="scroll" tabindex="0" role="region" aria-label="Lead bytes with a narrower second byte">
@@ -297,7 +304,7 @@
   </section>
 </main>
 
-<footer class="wrap site-foot">
+<footer class="site-foot">
   <p>Character data: Unicode <span class="ucd-version">18.0.0</span>, from the <a href="https://www.unicode.org/ucd/">Unicode Character Database</a> (<a href="/data/LICENSE-Unicode-3.0.txt">Unicode License v3</a>). Named references: the <a href="https://html.spec.whatwg.org/multipage/named-characters.html">WHATWG HTML list</a> of 2,125 names (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Normalization, case mapping and grapheme clusters come from your browser, which may implement an older Unicode version.</p>
   <a class="made-with" href="https://spacefast.com/" aria-label="Made with Spacefast">
     <svg viewBox="0 0 723.7323 59.074" width="724" height="59" aria-hidden="true" focusable="false">
