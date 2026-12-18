@@ -1,18 +1,15 @@
-// Copies public/ to dist/ and generates dist/data/ from the Unicode
-// Character Database (via @unicode/unicode-18.0.0) and the WHATWG list of
-// named character references (via character-entities).
+// Generates site/data/ucd.json and site/data/names.txt from the Unicode
+// Character Database (via @unicode/unicode-18.0.0). Run by hand when moving
+// to a new Unicode version; the output is committed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PKG = path.join(ROOT, 'node_modules/@unicode/unicode-18.0.0');
-const DIST = path.join(ROOT, 'dist');
-const OUT = path.join(DIST, 'data');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PKG = path.join(HERE, 'node_modules/@unicode/unicode-18.0.0');
+const OUT = path.resolve(HERE, '../../site/data');
 const load = async (p) => (await import(pathToFileURL(p).href)).default;
 
-fs.rmSync(DIST, { recursive: true, force: true });
-fs.cpSync(path.join(ROOT, 'public'), DIST, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 
 const MAX = 0x10FFFF;
@@ -164,12 +161,6 @@ fs.writeFileSync(path.join(OUT, 'ucd.json'), JSON.stringify({
   version, gc: runs(gc, 'Unassigned'), bidi: runs(bc, null), scripts, blocks, algo, aliases, props,
 }));
 
-const { characterEntities } = await import(pathToFileURL(path.join(ROOT, 'node_modules/character-entities/index.js')).href);
-const { characterEntitiesLegacy } = await import(pathToFileURL(path.join(ROOT, 'node_modules/character-entities-legacy/index.js')).href);
-fs.writeFileSync(path.join(OUT, 'entities.json'), JSON.stringify({ names: characterEntities, legacy: characterEntitiesLegacy }));
-
-// Sanity checks: fail the build rather than ship bad data.
-const nEnt = Object.keys(characterEntities).length;
-if (nEnt !== 2125 || characterEntitiesLegacy.length !== 106) throw new Error(`Unexpected entity counts: ${nEnt}, ${characterEntitiesLegacy.length}`);
+// Sanity check: fail rather than write bad data.
 if (plain.length < 30000 || blocks.length < 300) throw new Error('Unicode data looks incomplete.');
-console.log(`Unicode ${version}: ${plain.length} names, ${algo.length} name ranges, ${blocks.length} blocks, ${scripts.values.length} scripts; ${nEnt} named references.`);
+console.log(`Unicode ${version}: ${plain.length} names, ${algo.length} name ranges, ${blocks.length} blocks, ${scripts.values.length} scripts.`);

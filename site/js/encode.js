@@ -280,20 +280,25 @@ export const C1_REPLACEMENTS = new Map([
   [0x9E, 0x017E], [0x9F, 0x0178],
 ]);
 
-// entities: { names: {name: value}, legacy: [names valid without ';'] }
-export function buildEntityTables(entities) {
+// json: the WHATWG list as published at https://html.spec.whatwg.org/entities.json,
+// { "&name;": { codepoints, characters }, ... }. Keys without ';' are the
+// legacy references the tokenizer also accepts without the semicolon.
+export function buildEntityTables(json) {
   const table = new Map(); // identifier (with or without ';') -> value
+  const names = new Map(); // name without ';' -> value
+  const legacy = new Set();
   let maxLen = 0;
-  for (const [name, value] of Object.entries(entities.names)) {
-    table.set(name + ';', value);
-    maxLen = Math.max(maxLen, name.length + 1);
+  for (const [key, { characters }] of Object.entries(json)) {
+    const id = key.slice(1);
+    table.set(id, characters);
+    maxLen = Math.max(maxLen, id.length);
+    if (id.endsWith(';')) names.set(id.slice(0, -1), characters);
+    else legacy.add(id);
   }
-  for (const name of entities.legacy) table.set(name, entities.names[name]);
 
   // value -> all names, preferred first
-  const legacy = new Set(entities.legacy);
   const byValue = new Map();
-  for (const [name, value] of Object.entries(entities.names)) {
+  for (const [name, value] of names) {
     if (!byValue.has(value)) byValue.set(value, []);
     byValue.get(value).push(name);
   }

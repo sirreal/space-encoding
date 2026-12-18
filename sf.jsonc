@@ -1,11 +1,12 @@
 {
-  // The build generates dist/data/ from the Unicode Character Database.
-  "build": {
-    "buildCommand": "npm run build",
-    "outputDirectory": "dist"
-  },
-  "meta": {
-    "title": "Encoding: Unicode and text encoding tools",
-    "description": "Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. See how UTF-8, UTF-16 and UTF-32 lay out bits. Search Unicode by name, decode bytes and escapes, and compare strings."
-  }
+	"$schema": "https://spacefast.com/schemas/sf.json",
+	// Publish site/ as is. No build or install: site/data/ is committed, and
+	// the generator in tools/ucd/ is run by hand.
+	"build": {
+		"outputDirectory": "site"
+	},
+	"meta": {
+		"title": "Encoding: Unicode and text encoding tools",
+		"description": "Inspect a string's code points, UTF-8 and UTF-16 bytes, escapes and HTML character references. See how UTF-8, UTF-16 and UTF-32 lay out bits. Search Unicode by name, decode bytes and escapes, and compare strings."
+	}
 }
