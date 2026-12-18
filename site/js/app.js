@@ -913,6 +913,12 @@ function init() {
   booting = false;
 }
 
+// The fragment identifies the current view and its input.
+$('.skip').addEventListener('click', (event) => {
+  event.preventDefault();
+  $('#main').focus();
+});
+
 showTab(readHash().tab);
 load().then(() => {
   $('#loading').remove();
