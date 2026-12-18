@@ -44,7 +44,6 @@ h4 { margin: 1rem 0 0.35rem; }
 textarea, input[type="search"] { width: 100%; }
 textarea { display: block; resize: vertical; font-family: var(--glyph); min-height: 5rem; }
 textarea.big { font-size: 1.25rem; line-height: 1.4; }
-.source-editor { margin-bottom: 1.5em; }
 fieldset { min-width: 0; border: 0; padding: 0; margin: 0.9rem 0 0; }
 legend { font-weight: 600; font-size: 1rem; padding: 0; margin-bottom: 0.3rem; }
 fieldset label { display: block; padding: 0.15rem 0; }
