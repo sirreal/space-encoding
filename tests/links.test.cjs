@@ -8,5 +8,8 @@ test('the site links to sirre.al, Spacefast and the project repository', () => {
   const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)[1];
   assert.match(html, /<a\b[^>]*href="https:\/\/sirre\.al\/"/);
   assert.match(footer, /<a\b[^>]*href="https:\/\/spacefast\.com\/"[^>]*aria-label="Made with Spacefast"/);
-  assert.match(footer, /<a\b[^>]*href="https:\/\/github\.com\/sirreal\/space-encoding">GitHub<\/a>/);
+  const github = footer.match(/<a\b[^>]*href="https:\/\/github\.com\/sirreal\/space-encoding"[^>]*>([\s\S]*?)<\/a>/);
+  assert.ok(github);
+  assert.match(github[1], /<svg\b[^>]*aria-hidden="true"[^>]*>/);
+  assert.equal(github[1].replace(/<[^>]+>/g, '').trim(), 'GitHub');
 });
