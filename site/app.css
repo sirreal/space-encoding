@@ -205,6 +205,7 @@ dialog::backdrop { background: rgb(10 10 20 / 0.45); }
 table.kv th { width: 8.5rem; font-weight: 500; color: var(--muted); font-size: 1rem; white-space: nowrap; }
 table.kv td { overflow-wrap: anywhere; }
 table.kv td.c { width: 1%; }
+table.kv td.c button { white-space: nowrap; }
 table.kv.enc { margin-top: 0.75rem; }
 table.kv.enc code { white-space: pre-wrap; }
 @media (max-width: 30rem) {
