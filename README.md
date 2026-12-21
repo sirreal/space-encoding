@@ -2,7 +2,9 @@
 
 Unicode and text encoding tools: inspect a string, find characters, encode and decode HTML character references, see how UTF-8, UTF-16 and UTF-32 lay out bits, decode bytes and escapes, compare strings.
 
-Static site. `site/` is served as is, with no build or install step.
+Spacefast publishes `site/` directly using `sf.jsonc`. No build or install step is needed.
+
+Run `python3 -m http.server --directory site` and open <http://localhost:8000/>. Run `node --test` from the repository root to check the project links.
 
 ## Data
 
