@@ -214,7 +214,8 @@ table.kv.enc code { white-space: pre-wrap; }
 .site-foot {
   border-top: 1px solid var(--line); padding-block: 1rem 2rem; color: var(--muted); font-size: 1rem;
 }
-.site-foot p { margin: 0; }
+.site-foot summary { cursor: pointer; width: fit-content; }
+.site-foot p { margin: 0.5rem 0 0; }
 
 /* UTF-8 */
 :root {
