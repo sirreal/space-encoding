@@ -215,11 +215,9 @@ table.kv.enc code { white-space: pre-wrap; }
 
 .site-foot {
   border-top: 1px solid var(--line); padding-block: 1rem 2rem; color: var(--muted); font-size: 1rem;
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem;
 }
-.site-foot p { margin: 0; flex: 1 1 24rem; }
-.made-with:visited, .made-with { display: block; flex: none; color: var(--fg); padding: 0.25rem 0; }
-.made-with svg { display: block; width: auto; height: 1rem; }
+.site-foot summary { cursor: pointer; width: fit-content; }
+.site-foot p { margin: 0.5rem 0 0; }
 
 /* UTF-8 */
 :root {
