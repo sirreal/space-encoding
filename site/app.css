@@ -21,6 +21,7 @@ code, kbd, .mono { font-family: var(--mono); font-size: 1rem; }
 kbd { border: 1px solid var(--line); border-bottom-width: 2px; padding: 0 0.3em; }
 .muted { color: var(--muted); }
 
+.views { font-size: 1.125rem; }
 .views ul {
   display: flex; justify-content: center; flex-wrap: wrap; gap: 0.35rem 1.25rem;
   list-style: none; padding: 0; margin: 0 0 0.5rem;
@@ -33,7 +34,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; padding: 0 0.3em;
 }
 
 main { padding-bottom: 2rem; }
-h3 { font-size: 1.25rem; margin: 1.5rem 0 0.5rem; }
+h3 { margin: 1.5rem 0 0.5rem; }
 h4 { margin: 1rem 0 0.35rem; }
 .hint { color: var(--muted); margin: 0.25rem 0 0.75rem; max-width: 65ch; }
 .hint.error, .status.error { color: var(--err); font-weight: bold; }
@@ -159,7 +160,7 @@ table.norm td.mono { white-space: normal; overflow-wrap: anywhere; }
 .out-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-top: 1rem; }
 .out-head h3, .out-head h4 { margin: 0; }
 pre.out {
-  font: 1rem/1.5 var(--mono); background: var(--surface); border: 1px solid var(--line);
+  font: var(--code-size)/1.4 var(--mono); background: var(--surface); border: 1px solid var(--line);
   padding: 0.6rem 0.75rem; margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 2.6rem;
 }
 #d-out { font-family: var(--glyph); font-size: 1.15rem; }
@@ -214,7 +215,7 @@ table.kv.enc code { white-space: pre-wrap; }
 }
 
 .site-foot {
-  border-top: 1px solid var(--line); padding-block: 1rem 2rem; color: var(--muted); font-size: 1rem;
+  border-top: 1px solid var(--line); padding-block: 1rem 2rem; color: var(--muted);
 }
 .site-foot summary { cursor: pointer; width: fit-content; }
 .site-foot p { margin: 0.5rem 0 0; }
